@@ -47,6 +47,7 @@ ENV/
 *.swp
 *.swo
 *~
+.omo
 
 # ─── 操作系统文件 ───
 .DS_Store

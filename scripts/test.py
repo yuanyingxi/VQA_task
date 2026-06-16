@@ -3,6 +3,7 @@ Usage:
     python -m scripts.test --ckpt checkpoints/best.pt [--split val] [--batch_size 64]
 """
 import argparse
+import importlib
 import json
 import os
 import sys
@@ -14,19 +15,41 @@ import torch
 from torch.utils.data import DataLoader
 from torchvision import transforms
 
-from src.configs.vgg_lstm_concat_config import (
-    VAL_ANN, TEST_ANN,
-    VAL_IMG_ROOT, TEST_IMG_ROOT,
-    CKPT_DIR, OUTPUT_DIR, LOG_DIR,
-    BATCH_SIZE, NUM_WORKERS, PIN_MEMORY,
-    MAX_QUSETION_VOCAB,
-)
-import src.configs.vgg_lstm_concat_config as cfg
+from src.configs import get_config
 from src.utils import get_logger, AverageMeter, now_str
 from src.dataset import VizWizVQADataset, build_question_vocab
-from src.models.vgg_lstm_concat import VGG_LSTM_Concat
 from src.engine import predict
 from src.metrics import vqa_accuracy, sbert_similarity
+
+from src.configs.path_cfgs import (
+    TRAIN_ANN, VAL_ANN, TEST_ANN,
+    TRAIN_IMG_ROOT, VAL_IMG_ROOT, TEST_IMG_ROOT,
+    MAX_QUSETION_VOCAB, MAX_QUESTION,
+)
+
+# ---------------------------------------------------------------------------
+# Model registry — add new models here
+# ---------------------------------------------------------------------------
+_MODEL_REGISTRY = {
+    "vgg_lstm_concat": ("src.models.vgg_lstm_concat", "VGG_LSTM_Concat"),
+    "res50_lstm_concat": ("src.models.res50_lstm_concat", "ResNet_LSTM_Concat"),
+    "vit_lstm_concat": ("src.models.vit_lstm_concat", "ViT_LSTM_Concat"),
+    "convnext_lstm_concat": ("src.models.convnext_lstm_concat", "ConvNeXt_LSTM_Concat"),
+    "convnext_bert_concat": ("src.models.convnext_bert_concat", "ConvNeXt_BERT_Concat"),
+    "vit_bert_concat": ("src.models.vit_bert_concat", "ViT_BERT_Concat"),
+}
+
+
+def _get_model_class(model_name: str):
+    """Dynamically import and return the model class by name."""
+    if model_name not in _MODEL_REGISTRY:
+        raise ValueError(
+            f"Unknown model '{model_name}'. "
+            f"Available: {list(_MODEL_REGISTRY.keys())}"
+        )
+    mod_path, cls_name = _MODEL_REGISTRY[model_name]
+    mod = importlib.import_module(mod_path)
+    return getattr(mod, cls_name)
 
 
 def parse_args() -> argparse.Namespace:
@@ -36,7 +59,7 @@ def parse_args() -> argparse.Namespace:
                              "default: src.config.MODEL_NAME, env: VQA_MODEL_NAME)")
     parser.add_argument("--ckpt", type=str, required=True, help="Path to checkpoint .pt file")
     parser.add_argument("--split", type=str, default="test", choices=["val", "test"], help="Which split to evaluate")
-    parser.add_argument("--batch_size", type=int, default=BATCH_SIZE, help="Batch size")
+    parser.add_argument("--batch_size", type=int, default=None, help="Batch size")
     parser.add_argument("--save_dir", type=str, default=None,
                         help="Directory with vocab files (default: checkpoints/<model_name>)")
     return parser.parse_args()
@@ -45,16 +68,19 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    # ── Model name override ───────────────────────────────────────────
-    if args.model_name is not None:
-        cfg.MODEL_NAME = args.model_name
+    # ensure model name, if environment does't have model name, using default vgg_lstm_concat
+    model_name = args.model_name or os.environ.get("VQA_MODEL_NAME", "vgg_lstm_concat")
+
+    # ensure model configs
+    cfg = get_config(model_name)
 
     # Recompute paths (in case MODEL_NAME changed via CLI or env var)
-    cfg.CKPT_DIR   = str(Path(cfg.PROJECT_ROOT) / "checkpoints" / cfg.MODEL_NAME)
-    cfg.OUTPUT_DIR = str(Path(cfg.PROJECT_ROOT) / "outputs" / cfg.MODEL_NAME)
+    cfg.CKPT_DIR   = str(Path(cfg.PROJECT_ROOT) / "checkpoints" / model_name)
+    cfg.OUTPUT_DIR = str(Path(cfg.PROJECT_ROOT) / "outputs" / model_name)
 
     # Resolve argparse defaults (were captured at module import time)
     args.save_dir = args.save_dir or cfg.CKPT_DIR
+    args.batch_size = args.batch_size or cfg.BATCH_SIZE
 
     # ── Setup log file ──
     ts = now_str()
@@ -65,7 +91,10 @@ def main() -> None:
     logger = get_logger("test", log_file=log_file)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    logger.info("Using device: %s", device)
+    logger.info(
+        "Config: model=%s  split=%s  batch=%d  ckpt=%s  device=%s  workers=%d",
+        model_name, args.split, args.batch_size, args.ckpt, device, cfg.NUM_WORKERS,
+    )
 
     # ── Load checkpoint ───────────────────────────────────────────────
     logger.info("Loading checkpoint from %s", args.ckpt)
@@ -85,6 +114,9 @@ def main() -> None:
     vocab_size = len(word_to_idx)
     logger.info("Question vocab size: %d", vocab_size)
 
+    # Disable image preloading — test doesn't need it
+    os.environ.setdefault("VQA_CACHE_IMAGES", "0")
+
     # ── Dataset & DataLoader ──────────────────────────────────────────
     if args.split == "val":
         ann_path = VAL_ANN
@@ -99,6 +131,7 @@ def main() -> None:
         transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
     ])
 
+    use_bert = "bert" in model_name
     dataset = VizWizVQADataset(
         ann_path=ann_path,
         img_root=img_root,
@@ -106,6 +139,7 @@ def main() -> None:
         word_to_idx=word_to_idx,
         transform=transform,
         max_samples=None,
+        use_bert=use_bert,
     )
     logger.info("Loaded %s split with %d samples", args.split, len(dataset))
 
@@ -113,12 +147,13 @@ def main() -> None:
         dataset,
         batch_size=args.batch_size,
         shuffle=False,
-        num_workers=NUM_WORKERS,
-        pin_memory=PIN_MEMORY,
+        num_workers=cfg.NUM_WORKERS,
+        pin_memory=cfg.PIN_MEMORY,
     )
 
     # ── Model ─────────────────────────────────────────────────────────
-    model = VGG_LSTM_Concat(
+    ModelClass = _get_model_class(cfg.MODEL_NAME)
+    model = ModelClass(
         vocab_size=vocab_size,
         num_answers=num_answers,
     )

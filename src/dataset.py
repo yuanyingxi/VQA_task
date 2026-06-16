@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 from collections import Counter
@@ -8,11 +9,11 @@ import torch
 from torch.utils.data import Dataset
 from PIL import Image
 
-from src.configs.vgg_lstm_concat_config import (
-    TRAIN_ANN, VAL_ANN, TEST_ANN,
-    TRAIN_IMG_ROOT, VAL_IMG_ROOT, TEST_IMG_ROOT,
+logger = logging.getLogger(__name__)
+
+from src.configs.path_cfgs import (
     MAX_QUSETION_VOCAB, MAX_QUESTION, ANSWER_TOP_K,
-    PAD_TOKEN, UNK_TOKEN,
+    PAD_TOKEN, UNK_TOKEN, TEXT_ENCODER, BERT_MAX_LEN,
 )
 
 # ---------------------------------------------------------------------------
@@ -132,7 +133,6 @@ def select_target_answer(answers: List[dict]) -> str:
     Ties are broken by preferring answers with higher answer_confidence
     (yes > maybe > no). If still tied, the alphabetically first answer wins.
     """
-    # Count frequency first
     freq: Dict[str, int] = {}
     for a in answers:
         freq[a["answer"]] = freq.get(a["answer"], 0) + 1
@@ -143,7 +143,7 @@ def select_target_answer(answers: List[dict]) -> str:
     if len(candidates) == 1:
         return candidates[0]
 
-    # Tie-break: prefer answers with more "yes" confidence
+    # Tie-break: prefer answers with higher confidence
     def confidence_score(answer: str) -> int:
         score = 0
         for a in answers:
@@ -158,11 +158,24 @@ def select_target_answer(answers: List[dict]) -> str:
     candidates.sort(key=lambda x: (confidence_score(x), x), reverse=True)
     return candidates[0]
 
-def build_soft_target(answer: List[dict], answer_vocab_size) -> str:
+
+def build_soft_target(
+    answers: List[dict],
+    answer_to_idx: Dict[str, int],
+    vocab_size: int,
+) -> torch.Tensor:
     """
-    Soft labels: 
+    Build a soft target distribution from multiple ground-truth answers.
+
+    Returns:
+        Tensor of shape (vocab_size,) with float probabilities summing to 1.
     """
-    pass
+    target = torch.zeros(vocab_size, dtype=torch.float)
+    for a in answers:
+        idx = answer_to_idx.get(a["answer"], 0)
+        target[idx] += 1.0
+    target /= len(answers)  # normalise to probability distribution
+    return target
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +190,7 @@ class VizWizVQADataset(Dataset):
         image_tensor:       (3, 224, 224) float tensor, normalized
         question_indices:   (max_len,) long tensor, padded
         question_length:    int, original token count
-        target_idx:         int, class index of the most-frequent answer
+        target:             int class index (hard) or (vocab_size,) float tensor (soft)
         answerable:         int, 0/1 flag
         raw_answers:        list of dict, the original 10 answers
         image_id:           str, image filename stem
@@ -191,6 +204,8 @@ class VizWizVQADataset(Dataset):
         word_to_idx: Dict[str, int],
         transform: Optional[callable] = None,
         max_samples: Optional[int] = None,
+        use_soft_label: bool = False,
+        use_bert: bool = False,     
     ) -> None:
         """
         Initialize dataset.
@@ -199,9 +214,11 @@ class VizWizVQADataset(Dataset):
             ann_path:       Path to JSON annotation file.
             img_root:       Root directory containing images.
             answer_to_idx:  Answer string -> class index mapping.
-            word_to_idx:    Word -> index mapping for question tokenizer.
-            transform:      Optional torchvision transform (e.g. ToTensor, Normalize).
-            max_samples:    If set, limit to first N records (for debugging).
+            word_to_idx:    Word -> index mapping for question tokenizer. (LSTM)
+            transform:        Optional torchvision transform (e.g. ToTensor, Normalize).
+            max_samples:      If set, limit to first N records (for debugging).
+            use_soft_label:   If True, build soft distribution targets; else use hard (most frequent).
+            use_bert:       If True, use bert
         """
         super().__init__()
         with open(ann_path, "r", encoding="utf-8") as f:
@@ -214,6 +231,29 @@ class VizWizVQADataset(Dataset):
         self.answer_to_idx = answer_to_idx
         self.word_to_idx = word_to_idx
         self.transform = transform
+        self.use_soft_label = use_soft_label
+        self.use_bert = use_bert
+
+        if use_bert:
+            from transformers import BertTokenizer
+            self.tokenizer = BertTokenizer.from_pretrained(TEXT_ENCODER)
+            self.bert_max_len = BERT_MAX_LEN
+
+        # ── Preload all images into RAM ─────────────────────────────────
+        # Disable with: export VQA_CACHE_IMAGES=0
+        self.images: Optional[List[torch.Tensor]] = None
+        if os.environ.get("VQA_CACHE_IMAGES", "1") != "0":
+            logger.info("Preloading %d images from %s ...", len(self.annotations), img_root)
+            self.images = []
+            for i, ann in enumerate(self.annotations):
+                img_path = os.path.join(self.img_root, ann["image"])
+                img = Image.open(img_path).convert("RGB")
+                if self.transform is not None:
+                    img = self.transform(img)
+                self.images.append(img)
+                if (i + 1) % 5000 == 0:
+                    logger.info("  Preloaded %d / %d", i + 1, len(self.annotations))
+            logger.info("Preloading done (%d images)", len(self.images))
 
     def __len__(self) -> int:
         return len(self.annotations)
@@ -221,18 +261,37 @@ class VizWizVQADataset(Dataset):
     def __getitem__(self, index: int) -> Tuple:
         ann = self.annotations[index]
 
-        # --- image ---
-        img_path = os.path.join(self.img_root, ann["image"])
-        image = Image.open(img_path).convert("RGB")
-        if self.transform is not None:
-            image = self.transform(image)
+        # --- image (preloaded, or fallback to disk) ---
+        if self.images is not None:
+            image = self.images[index]
+        else:
+            img_path = os.path.join(self.img_root, ann["image"])
+            image = Image.open(img_path).convert("RGB")
+            if self.transform is not None:
+                image = self.transform(image)
 
         # --- question ---
-        q_indices, q_length = encode_question(ann["question"], self.word_to_idx)
+        if self.use_bert:   # use bert
+            encoded = self.tokenizer(
+                ann["question"],
+                padding="max_length",
+                truncation=True,
+                max_length=self.bert_max_len,
+                return_tensors="pt",
+            )
+            q_indices = encoded["input_ids"].squeeze(0)          # (max_len,)
+            q_length = encoded["attention_mask"].squeeze(0)      # (max_len,) — 注意!
+        else:   # use lstm
+            q_indices, q_length = encode_question(ann["question"], self.word_to_idx)
 
-        # --- target ---
-        target_str = select_target_answer(ann["answers"])
-        target_idx = self.answer_to_idx.get(target_str, 0)  # default to first class
+        # --- target (hard or soft label, controlled by config) ---
+        if self.use_soft_label:
+            target = build_soft_target(
+                ann["answers"], self.answer_to_idx, len(self.answer_to_idx),
+            )
+        else:
+            target_str = select_target_answer(ann["answers"])
+            target = self.answer_to_idx.get(target_str, 0)  # int index
         answerable = ann.get("answerable", 0)
 
         # --- image id ---
@@ -246,7 +305,7 @@ class VizWizVQADataset(Dataset):
             image,
             q_indices,
             q_length,
-            target_idx,
+            target,
             answerable,
             raw_answers_str,
             image_id,

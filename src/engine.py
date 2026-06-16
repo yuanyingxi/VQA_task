@@ -56,9 +56,14 @@ def train_one_epoch(
         loss.backward()
         optimizer.step()
 
-        # Accuracy
+        # Step LR scheduler per batch (supports batch-level warmup + cosine)
+        if scheduler is not None:
+            scheduler.step()
+
+        # Accuracy (supports both hard and soft labels)
         preds = logits.argmax(dim=1)
-        acc = (preds == targets).float().mean().item()
+        true_labels = targets if targets.dim() == 1 else targets.argmax(dim=1)
+        acc = (preds == true_labels).float().mean().item()
 
         loss_meter.update(loss.item(), images.size(0))
         acc_meter.update(acc, images.size(0))
@@ -74,9 +79,6 @@ def train_one_epoch(
         "Train Epoch %d | Loss %.4f | Acc %.4f | Time %.1fs",
         epoch, loss_meter.avg, acc_meter.avg, elapsed,
     )
-
-    if scheduler is not None:
-        scheduler.step()
 
     return {"loss": loss_meter.avg, "acc": acc_meter.avg}
 
@@ -122,7 +124,8 @@ def validate(
             loss = criterion(logits, targets)
 
             preds = logits.argmax(dim=1)
-            acc = (preds == targets).float().mean().item()
+            true_labels = targets if targets.dim() == 1 else targets.argmax(dim=1)
+            acc = (preds == true_labels).float().mean().item()
 
             loss_meter.update(loss.item(), images.size(0))
             acc_meter.update(acc, images.size(0))

@@ -1,39 +1,349 @@
 """
 Usage:
-    python -m scripts.train [--epochs N] [--batch_size N] [--lr F] ...
+    python -m scripts.train [--epochs N] [--batch_size N] [--lr_backbone F] [--lr_head F] ...
 """
 import argparse
+import importlib
+import itertools
 import json
 import os
 import sys
+import warnings
 from pathlib import Path
+from typing import Optional
 
 # Add project root to path so `src` is importable
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+try:
+    import optuna
+except ImportError:
+    optuna = None
 
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 from torchvision import transforms
 
-from src.configs.vgg_lstm_concat_config import (
-    TRAIN_ANN, VAL_ANN, TEST_ANN,
-    TRAIN_IMG_ROOT, VAL_IMG_ROOT, TEST_IMG_ROOT,
-    CKPT_DIR, OUTPUT_DIR, LOG_DIR,
-    SEED, BATCH_SIZE, LR, WEIGHT_DECAY, EPOCHS,
-    STEP_SIZE, GAMMA, NUM_WORKERS, PIN_MEMORY,
-    ANSWER_TOP_K, MAX_QUSETION_VOCAB, MAX_QUESTION,
-    PATIENCE
+warnings.filterwarnings(
+    "ignore",
+    message="The epoch parameter in `scheduler.step\\(\\)`",
+    category=UserWarning,
 )
-import src.configs.vgg_lstm_concat_config as cfg
+
 from src.utils import set_seed, get_logger, now_str
 from src.dataset import (
     build_answer_vocab,
     build_question_vocab,
     VizWizVQADataset,
 )
-from src.models.vgg_lstm_concat import VGG_LSTM_Concat
+
+from src.configs.path_cfgs import (
+    TRAIN_ANN, VAL_ANN, TEST_ANN,
+    TRAIN_IMG_ROOT, VAL_IMG_ROOT, TEST_IMG_ROOT,
+    MAX_QUSETION_VOCAB, MAX_QUESTION,
+)
+
 from src.engine import train_one_epoch, validate, predict
+from src.configs import get_config
+import src.configs.path_cfgs as path_cfg 
+
+# ---------------------------------------------------------------------------
+# Model registry — add new models here
+# ---------------------------------------------------------------------------
+_MODEL_REGISTRY = {
+    "vgg_lstm_concat": ("src.models.vgg_lstm_concat", "VGG_LSTM_Concat"),
+    "res50_lstm_concat": ("src.models.res50_lstm_concat", "ResNet_LSTM_Concat"),
+    "vit_lstm_concat": ("src.models.vit_lstm_concat", "ViT_LSTM_Concat"),
+    "convnext_lstm_concat": ("src.models.convnext_lstm_concat", "ConvNeXt_LSTM_Concat"),
+    "convnext_bert_concat": ("src.models.convnext_bert_concat", "ConvNeXt_BERT_Concat"),
+    "vit_bert_concat": ("src.models.vit_bert_concat", "ViT_BERT_Concat"),
+}
+
+
+def _get_model_class(model_name: str):
+    """
+    Dynamically import and return the model class by name.
+    """
+    if model_name not in _MODEL_REGISTRY:
+        raise ValueError(
+            f"Unknown model '{model_name}'. "
+            f"Available: {list(_MODEL_REGISTRY.keys())}"
+        )
+    mod_path, cls_name = _MODEL_REGISTRY[model_name]
+    mod = importlib.import_module(mod_path)
+    return getattr(mod, cls_name)
+
+
+def train_model(
+    model_name: str,
+    *,
+    epochs: Optional[int] = None,
+    batch_size: Optional[int] = None,
+    lr_backbone: Optional[float] = None,
+    lr_head: Optional[float] = None,
+    weight_decay: Optional[float] = None,
+    seed: Optional[int] = None,
+    top_k_answers: Optional[int] = None,
+    early_stop: bool = False,
+    patience: Optional[int] = None,
+    use_soft: Optional[bool] = None,
+    max_train_samples: Optional[int] = None,
+    max_val_samples: Optional[int] = None,
+    save_dir: Optional[str] = None,
+    log_dir: Optional[str] = None,
+    trial=None,
+) -> float:
+    """
+    train VQA model with given hyper-params, return best val VQA Acc.
+    """
+    cfg = get_config(model_name)
+
+    # ── resolve defaults from config ──
+    def _cfg(key: str, default):
+        return getattr(cfg, key, default)
+
+    epochs = epochs if epochs is not None else _cfg("EPOCHS", 30)
+    batch_size = batch_size if batch_size is not None else _cfg("BATCH_SIZE", 64)
+    lr_head = lr_head if lr_head is not None else _cfg("LR_HEAD", 1e-4)
+    lr_backbone = lr_backbone if lr_backbone is not None else _cfg("LR_BACKBONE", lr_head * 0.1)
+    weight_decay = weight_decay if weight_decay is not None else _cfg("WEIGHT_DECAY", 0.0)
+    seed = seed if seed is not None else _cfg("SEED", 42)
+    top_k_answers = top_k_answers if top_k_answers is not None else _cfg("ANSWER_TOP_K", 1000)
+    patience = patience if patience is not None else _cfg("PATIENCE", 3)
+    use_soft = use_soft if use_soft is not None else getattr(cfg, "USE_SOFT_LABEL", False)
+    use_bert = "bert" in cfg.MODEL_NAME
+
+    # ── paths ──
+    project_root = Path(path_cfg.PROJECT_ROOT)
+    ts = now_str()
+
+    if trial is not None:
+        subdir = f"trial_{trial.number:03d}"
+        save_dir = save_dir or str(project_root / "checkpoints" / model_name / subdir)
+        log_dir = log_dir or str(project_root / "logs" / model_name / subdir)
+    else:
+        save_dir = save_dir or str(project_root / "checkpoints" / model_name)
+        log_dir = log_dir or str(project_root / "logs" / model_name)
+
+    os.makedirs(save_dir, exist_ok=True)
+    os.makedirs(log_dir, exist_ok=True)
+
+    # ── logger ──
+    log_file = os.path.join(log_dir, f"train_{ts}.log")
+    logger = get_logger(f"train_{model_name}_{ts}", log_file=log_file)
+
+    # ── seed / device ──
+    set_seed(seed)
+    logger.info(
+        "Hyper-params: epochs=%d  batch=%d  backbone_lr=%.6f  head_lr=%.6f  wd=%.1e  "
+        "seed=%d  top_k=%d  early_stop=%s  patience=%d  soft_label=%s",
+        epochs, batch_size, lr_backbone, lr_head, weight_decay,
+        seed, top_k_answers, early_stop, patience,
+        use_soft,
+    )
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    logger.info("Using device: %s", device)
+
+    # ── Load annotations ──
+    logger.info("Loading annotations...")
+    with open(TRAIN_ANN, "r", encoding="utf-8") as f:
+        train_ann = json.load(f)
+    with open(VAL_ANN, "r", encoding="utf-8") as f:
+        val_ann = json.load(f)
+
+    if max_train_samples:
+        train_ann = train_ann[:max_train_samples]
+    if max_val_samples:
+        val_ann = val_ann[:max_val_samples]
+
+    logger.info("Train samples: %d  Val samples: %d", len(train_ann), len(val_ann))
+
+    # ── Build vocab ──
+    logger.info("Building answer vocabulary (top_k=%d)...", top_k_answers)
+    answer_to_idx, idx_to_answer = build_answer_vocab(
+        train_ann + val_ann, top_k=top_k_answers,
+    )
+    num_answers = len(answer_to_idx)
+    logger.info("Answer vocab size: %d", num_answers)
+
+    # Save answer vocab
+    os.makedirs(save_dir, exist_ok=True)
+    with open(os.path.join(save_dir, "answer_vocab.json"), "w", encoding="utf-8") as f:
+        json.dump({
+            "answer_to_idx": answer_to_idx,
+            "idx_to_answer": {int(k): v for k, v in idx_to_answer.items()},
+        }, f)
+
+    logger.info("Building question vocabulary...")
+    word_to_idx, _, vocab_size = build_question_vocab(
+        train_ann + val_ann, max_vocab=MAX_QUSETION_VOCAB,
+    )
+    logger.info("Question vocab size: %d", vocab_size)
+
+    with open(os.path.join(save_dir, "question_vocab.json"), "w", encoding="utf-8") as f:
+        json.dump(word_to_idx, f)
+
+    # ── Datasets & DataLoaders ──
+    transform = transforms.Compose([
+        transforms.Resize((224, 224)),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+    ])
+
+    train_dataset = VizWizVQADataset(
+        ann_path=TRAIN_ANN, img_root=TRAIN_IMG_ROOT,
+        answer_to_idx=answer_to_idx, word_to_idx=word_to_idx,
+        transform=transform, max_samples=max_train_samples,
+        use_soft_label=use_soft, use_bert=use_bert,
+    )
+    val_dataset = VizWizVQADataset(
+        ann_path=VAL_ANN, img_root=VAL_IMG_ROOT,
+        answer_to_idx=answer_to_idx, word_to_idx=word_to_idx,
+        transform=transform, max_samples=max_val_samples,
+        use_soft_label=use_soft, use_bert=use_bert,
+    )
+
+    train_loader = DataLoader(
+        train_dataset, batch_size=batch_size, shuffle=True,
+        num_workers=cfg.NUM_WORKERS, pin_memory=cfg.PIN_MEMORY, drop_last=True,
+    )
+    val_loader = DataLoader(
+        val_dataset, batch_size=batch_size, shuffle=False,
+        num_workers=cfg.NUM_WORKERS, pin_memory=cfg.PIN_MEMORY,
+    )
+
+    # ── Model ──
+    logger.info("Building model (%s)...", cfg.MODEL_NAME)
+    ModelClass = _get_model_class(cfg.MODEL_NAME)
+    model = ModelClass(vocab_size=vocab_size, num_answers=num_answers)
+    model.to(device)
+    logger.info("Model parameters: %.2fM", sum(p.numel() for p in model.parameters()) / 1e6)
+    logger.info("Trainable parameters: %.2fM",
+                sum(p.numel() for p in model.parameters() if p.requires_grad) / 1e6)
+
+    # ── Optimizer, loss, scheduler ──
+    # Discriminative learning rates:
+    #   backbone :  lr_backbone (protect pretrained features)
+    #   head:       lr_head     (learn new task from scratch)
+    backbone_params = [
+        p for p in model.image_encoder.parameters() if p.requires_grad
+    ]
+    head_params = [
+        p for p in itertools.chain(
+            model.text_encoder.parameters(), model.fusion.parameters(),
+        ) if p.requires_grad
+    ]
+    optimizer = torch.optim.AdamW([
+        {"params": backbone_params, "lr": lr_backbone},
+        {"params": head_params,    "lr": lr_head},
+    ], weight_decay=weight_decay)
+    logger.info(
+        "Optimizer: backbone_lr=%.6f  head_lr=%.6f  weight_decay=%.1e",
+        lr_backbone, lr_head, weight_decay,
+    )
+    criterion = nn.CrossEntropyLoss()
+
+    num_batches_per_epoch = len(train_loader)
+    warmup_epochs = max(1, epochs // 20)
+    warmup_batches = warmup_epochs * num_batches_per_epoch
+    total_batches = epochs * num_batches_per_epoch
+
+    warmup = torch.optim.lr_scheduler.LinearLR(
+        optimizer, start_factor=0.1, end_factor=1.0, total_iters=warmup_batches,
+    )
+    cosine = torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=total_batches - warmup_batches,
+    )
+    scheduler = torch.optim.lr_scheduler.SequentialLR(
+        optimizer, schedulers=[warmup, cosine], milestones=[warmup_batches],
+    )
+    logger.info(
+        "LR schedule: warmup %d batches (%.1f epochs), "
+        "then cosine decay over %d batches (%.1f epochs)",
+        warmup_batches, warmup_epochs,
+        total_batches - warmup_batches, epochs - warmup_epochs,
+    )
+
+    # ── Training loop ──
+    best_vqa_acc = 0.0
+    best_epoch = -1
+    best_state_dict = None
+    epochs_no_improve = 0
+
+    logger.info("=" * 60)
+    logger.info("Starting training for %d epochs", epochs)
+    logger.info("=" * 60)
+
+    for epoch in range(1, epochs + 1):
+        train_metrics = train_one_epoch(
+            model, train_loader, criterion, optimizer, device, epoch, logger,
+            scheduler=scheduler,
+        )
+        val_metrics = validate(
+            model, val_loader, criterion, device, idx_to_answer, logger,
+        )
+
+        current_lr = optimizer.param_groups[0]["lr"]
+        logger.info(
+            "Epoch %2d | Train Loss %.4f | Train Acc %.4f | Val Loss %.4f | "
+            "Val Acc %.4f | Val VQA %.4f | LR %.6f",
+            epoch,
+            train_metrics["loss"], train_metrics["acc"],
+            val_metrics["loss"], val_metrics["acc"], val_metrics["vqa_acc"],
+            current_lr,
+        )
+
+        # Optuna pruning (if called from tune.py)
+        if trial is not None:
+            trial.report(val_metrics["vqa_acc"], epoch)
+            if trial.should_prune():
+                logger.info("Trial %d pruned at epoch %d (VQA=%.4f)",
+                            trial.number, epoch, val_metrics["vqa_acc"])
+                raise optuna.TrialPruned()
+
+        # Track best model in memory only (no disk I/O during training)
+        if val_metrics["vqa_acc"] > best_vqa_acc:
+            best_vqa_acc = val_metrics["vqa_acc"]
+            best_epoch = epoch
+            best_state_dict = model.state_dict()
+            epochs_no_improve = 0
+            logger.info("New best VQA Acc: %.4f at epoch %d", best_vqa_acc, best_epoch)
+        else:
+            epochs_no_improve += 1
+            if early_stop and epochs_no_improve >= patience:
+                logger.info(
+                    "Early stopping at epoch %d: no improvement for %d epochs "
+                    "(best VQA %.4f at epoch %d)",
+                    epoch, epochs_no_improve, best_vqa_acc, best_epoch,
+                )
+                break
+
+    logger.info("=" * 60)
+    logger.info("Training finished. Best VQA Acc: %.4f at epoch %d", best_vqa_acc, best_epoch)
+
+    # Save best model once at the end (timestamped + overwrite latest)
+    if best_state_dict is not None:
+        ts_path = os.path.join(save_dir, f"best_{ts}.pt")
+        torch.save({
+            "epoch": best_epoch,
+            "model_state_dict": best_state_dict,
+            "best_vqa_acc": best_vqa_acc,
+        }, ts_path)
+        logger.info("Best model saved to %s", ts_path)
+
+        latest_path = os.path.join(save_dir, "best.pt")
+        torch.save({
+            "epoch": best_epoch,
+            "model_state_dict": best_state_dict,
+            "best_vqa_acc": best_vqa_acc,
+        }, latest_path)
+        logger.info("Best model saved to %s", latest_path)
+    else:
+        logger.warning("No best model saved (no improvement over initial 0.0 VQA)")
+
+    return best_vqa_acc
 
 
 def parse_args() -> argparse.Namespace:
@@ -44,12 +354,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model_name", type=str, default=None,
                         help="Model name (subdirectory under checkpoints/outputs/logs; "
                              "default: {MODEL_NAME}, env: VQA_MODEL_NAME)")
-    parser.add_argument("--epochs", type=int, default=EPOCHS, help="Number of epochs")
-    parser.add_argument("--batch_size", type=int, default=BATCH_SIZE, help="Batch size")
-    parser.add_argument("--lr", type=float, default=LR, help="Learning rate")
-    parser.add_argument("--weight_decay", type=float, default=WEIGHT_DECAY, help="Weight decay")
-    parser.add_argument("--top_k_answers", type=int, default=ANSWER_TOP_K, help="Top-K answer vocab")
-    parser.add_argument("--seed", type=int, default=SEED, help="Random seed")
+    parser.add_argument("--epochs", type=int, default=None, help="Number of epochs")
+    parser.add_argument("--batch_size", type=int, default=None, help="Batch size")
+    parser.add_argument("--lr_backbone", type=float, default=None, help="Backbone learning rate")
+    parser.add_argument("--lr_head", type=float, default=None, help="Head (text encoder + fusion) learning rate")
+    parser.add_argument("--weight_decay", type=float, default=None, help="Weight decay")
+    parser.add_argument("--top_k_answers", type=int, default=None, help="Top-K answer vocab")
+    parser.add_argument("--seed", type=int, default=None, help="Random seed")
     parser.add_argument("--save_dir", type=str, default=None,
                         help="Checkpoint save dir (default: checkpoints/<model_name>)")
     parser.add_argument("--max_train_samples", type=int, default=None, help="Limit train samples for debug")
@@ -58,8 +369,10 @@ def parse_args() -> argparse.Namespace:
                         help="Log directory (default: logs/<model_name>)")
     parser.add_argument("--early_stop", action="store_true",
                         help="Stop training when val VQA doesn't improve for --patience epochs")
-    parser.add_argument("--patience", type=int, default=PATIENCE,
+    parser.add_argument("--patience", type=int, default=None,
                         help="Early-stopping patience (epochs with no improvement)")
+    parser.add_argument("--soft_label", action="store_true",
+                        help="Use soft labels (default: from config USE_SOFT_LABEL)")
     return parser.parse_args()
 
 
@@ -67,196 +380,54 @@ def main() -> None:
     global CKPT_DIR, OUTPUT_DIR, LOG_DIR
     args = parse_args()
 
-    # ── Model name override ───────────────────────────────────────────
-    if args.model_name is not None:
-        cfg.MODEL_NAME = args.model_name
+    model_name = args.model_name or os.environ.get("VQA_MODEL_NAME", "vgg_lstm_concat")
+    cfg = get_config(model_name)
 
     # Recompute paths (in case MODEL_NAME changed via CLI or env var)
-    cfg.CKPT_DIR   = str(Path(cfg.PROJECT_ROOT) / "checkpoints" / cfg.MODEL_NAME)
-    cfg.OUTPUT_DIR = str(Path(cfg.PROJECT_ROOT) / "outputs" / cfg.MODEL_NAME)
-    cfg.LOG_DIR    = str(Path(cfg.PROJECT_ROOT) / "logs" / cfg.MODEL_NAME)
+    cfg.CKPT_DIR   = str(Path(path_cfg.PROJECT_ROOT) / "checkpoints" / model_name)
+    cfg.OUTPUT_DIR = str(Path(path_cfg.PROJECT_ROOT) / "outputs" / model_name)
+    cfg.LOG_DIR    = str(Path(path_cfg.PROJECT_ROOT) / "logs" / model_name)
 
     # Sync module-level names so downstream code sees updated paths
     CKPT_DIR   = cfg.CKPT_DIR
     OUTPUT_DIR = cfg.OUTPUT_DIR
     LOG_DIR    = cfg.LOG_DIR
-
-    # Resolve argparse defaults (were captured at module import time)
-    args.save_dir = args.save_dir or cfg.CKPT_DIR
-    args.log_dir  = args.log_dir or cfg.LOG_DIR
-
-    ts = now_str()
-    os.makedirs(args.save_dir, exist_ok=True)
-    os.makedirs(args.log_dir, exist_ok=True)
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-    # Logger
-    log_file = os.path.join(args.log_dir, f"train_{ts}.log")
-    logger = get_logger("train", log_file=log_file)
+    # Fill args from config where not explicitly provided
+    default_map = {
+        "epochs": "EPOCHS", "batch_size": "BATCH_SIZE",
+        "lr_backbone": "LR_BACKBONE", "lr_head": "LR_HEAD",
+        "weight_decay": "WEIGHT_DECAY", "seed": "SEED",
+        "top_k_answers": "ANSWER_TOP_K", "patience": "PATIENCE",
+    }
+    for arg_key, cfg_key in default_map.items():
+        arg_val = getattr(args, arg_key)
+        if arg_val is None and hasattr(cfg, cfg_key):
+            setattr(args, arg_key, getattr(cfg, cfg_key))
+    # store_true: default is False, so check separately
+    if not args.early_stop and hasattr(cfg, "EARLY_STOP"):
+        args.early_stop = getattr(cfg, "EARLY_STOP")
+    if not args.soft_label and hasattr(cfg, "USE_SOFT_LABEL"):
+        args.soft_label = getattr(cfg, "USE_SOFT_LABEL")
 
-    # Seed
-    set_seed(args.seed)
-    logger.info("Random seed set to %d", args.seed)
-    logger.info("Arguments: %s", vars(args))
-
-    # Device
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    logger.info("Using device: %s", device)
-
-    # ── Load annotations ──────────────────────────────────────────────
-    logger.info("Loading annotations...")
-    with open(TRAIN_ANN, "r", encoding="utf-8") as f:
-        train_ann = json.load(f)
-    with open(VAL_ANN, "r", encoding="utf-8") as f:
-        val_ann = json.load(f)
-
-    if args.max_train_samples:
-        train_ann = train_ann[: args.max_train_samples]
-    if args.max_val_samples:
-        val_ann = val_ann[: args.max_val_samples]
-
-    logger.info("Train samples: %d", len(train_ann))
-    logger.info("Val samples:   %d", len(val_ann))
-
-    # ── Build vocabularies ────────────────────────────────────────────
-    logger.info("Building answer vocabulary (top_k=%d)...", args.top_k_answers)
-    answer_to_idx, idx_to_answer = build_answer_vocab(
-        train_ann + val_ann, top_k=args.top_k_answers,
-    )
-    num_answers = len(answer_to_idx)
-    logger.info("Answer vocab size: %d", num_answers)
-    logger.info("Answer vocab sample: %s", list(answer_to_idx.keys())[:20])
-
-    # Save answer vocab for later use by test.py
-    vocab_dir = args.save_dir
-    os.makedirs(vocab_dir, exist_ok=True)
-    with open(os.path.join(vocab_dir, "answer_vocab.json"), "w", encoding="utf-8") as f:
-        json.dump({"answer_to_idx": answer_to_idx, "idx_to_answer": {int(k): v for k, v in idx_to_answer.items()}}, f)
-    logger.info("Answer vocab saved to %s", os.path.join(vocab_dir, "answer_vocab.json"))
-
-    logger.info("Building question vocabulary...")
-    word_to_idx, _, vocab_size = build_question_vocab(
-        train_ann + val_ann, max_vocab=MAX_QUSETION_VOCAB,
-    )
-    logger.info("Question vocab size: %d", vocab_size)
-
-    # Save question vocab
-    with open(os.path.join(vocab_dir, "question_vocab.json"), "w", encoding="utf-8") as f:
-        json.dump(word_to_idx, f)
-    logger.info("Question vocab saved")
-
-    # ── Datasets & DataLoaders ────────────────────────────────────────
-    transform = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-    ])
-
-    train_dataset = VizWizVQADataset(
-        ann_path=TRAIN_ANN,
-        img_root=TRAIN_IMG_ROOT,
-        answer_to_idx=answer_to_idx,
-        word_to_idx=word_to_idx,
-        transform=transform,
-        max_samples=args.max_train_samples,
-    )
-    val_dataset = VizWizVQADataset(
-        ann_path=VAL_ANN,
-        img_root=VAL_IMG_ROOT,
-        answer_to_idx=answer_to_idx,
-        word_to_idx=word_to_idx,
-        transform=transform,
-        max_samples=args.max_val_samples,
-    )
-
-    train_loader = DataLoader(
-        train_dataset,
+    train_model(
+        model_name=model_name,
+        epochs=args.epochs,
         batch_size=args.batch_size,
-        shuffle=True,
-        num_workers=NUM_WORKERS,
-        pin_memory=PIN_MEMORY,
-        drop_last=True,
-    )
-    val_loader = DataLoader(
-        val_dataset,
-        batch_size=args.batch_size,
-        shuffle=False,
-        num_workers=NUM_WORKERS,
-        pin_memory=PIN_MEMORY,
-    )
-
-    # ── Model ─────────────────────────────────────────────────────────
-    logger.info("Building model...")
-    model = VGG_LSTM_Concat(
-        vocab_size=vocab_size,
-        num_answers=num_answers,
-    )
-    model.to(device)
-    logger.info("Model parameters: %.2fM", sum(p.numel() for p in model.parameters()) / 1e6)
-    logger.info("Trainable parameters: %.2fM",
-                sum(p.numel() for p in model.parameters() if p.requires_grad) / 1e6)
-
-    # ── Optimizer, loss, scheduler ────────────────────────────────────
-    optimizer = torch.optim.Adam(
-        filter(lambda p: p.requires_grad, model.parameters()),
-        lr=args.lr,
+        lr_backbone=args.lr_backbone,
+        lr_head=args.lr_head,
         weight_decay=args.weight_decay,
+        seed=args.seed,
+        top_k_answers=args.top_k_answers,
+        early_stop=args.early_stop,
+        patience=args.patience,
+        use_soft=args.soft_label,
+        max_train_samples=args.max_train_samples,
+        max_val_samples=args.max_val_samples,
+        save_dir=args.save_dir or cfg.CKPT_DIR,
+        log_dir=args.log_dir or cfg.LOG_DIR,
     )
-    criterion = nn.CrossEntropyLoss()
-    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=STEP_SIZE, gamma=GAMMA)
-
-    # ── Training loop ─────────────────────────────────────────────────
-    best_vqa_acc = 0.0
-    best_epoch = -1
-    epochs_no_improve = 0  # early stopping counter
-
-    logger.info("=" * 60)
-    logger.info("Starting training for %d epochs", args.epochs)
-    logger.info("=" * 60)
-
-    for epoch in range(1, args.epochs + 1):
-        train_metrics = train_one_epoch(
-            model, train_loader, criterion, optimizer, device, epoch, logger,
-        )
-        val_metrics = validate(
-            model, val_loader, criterion, device, idx_to_answer, logger,
-        )
-
-        current_lr = optimizer.param_groups[0]["lr"]
-        logger.info(
-            "Epoch %2d | Train Loss %.4f | Train Acc %.4f | Val Loss %.4f | Val Acc %.4f | Val VQA %.4f | LR %.6f",
-            epoch,
-            train_metrics["loss"], train_metrics["acc"],
-            val_metrics["loss"], val_metrics["acc"], val_metrics["vqa_acc"],
-            current_lr,
-        )
-
-        # Save best model (model only, no optimizer state to save disk space)
-        if val_metrics["vqa_acc"] > best_vqa_acc:
-            best_vqa_acc = val_metrics["vqa_acc"]
-            best_epoch = epoch
-            best_path = os.path.join(args.save_dir, "best.pt")
-            torch.save({
-                "epoch": epoch,
-                "model_state_dict": model.state_dict(),
-                "best_vqa_acc": best_vqa_acc,
-                "args": vars(args),
-            }, best_path)
-            logger.info("New best model saved to %s (VQA Acc: %.4f)", best_path, best_vqa_acc)
-            epochs_no_improve = 0
-        else:
-            # early stopping
-            epochs_no_improve += 1
-            if args.early_stop and epochs_no_improve >= args.patience:
-                logger.info(
-                    "Early stopping at epoch %d: no improvement for %d epochs "
-                    "(best VQA %.4f at epoch %d)",
-                    epoch, epochs_no_improve, best_vqa_acc, best_epoch
-                )
-                break
-
-    logger.info("=" * 60)
-    logger.info("Training finished. Best VQA Acc: %.4f at epoch %d", best_vqa_acc, best_epoch)
 
 
 if __name__ == "__main__":
