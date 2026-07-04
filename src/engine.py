@@ -9,6 +9,7 @@ from torch.utils.data import DataLoader
 
 from src.utils import AverageMeter
 from src.metrics import vqa_accuracy
+from src.wb_utils import log_wandb
 
 
 def train_one_epoch(
@@ -20,6 +21,7 @@ def train_one_epoch(
     epoch: int,
     logger: logging.Logger,
     scheduler: Optional[torch.optim.lr_scheduler._LRScheduler] = None,
+    batch_aug_fn: callable = None,
 ) -> Dict[str, float]:
     """
     Run one training epoch.
@@ -33,6 +35,8 @@ def train_one_epoch(
         epoch:     Current epoch number (for logging).
         logger:    Logger instance.
         scheduler: Optional LR scheduler (stepped per batch or per epoch).
+        batch_aug_fn:  Optional batch-level aug callable (v2.MixUp / v2.CutMix):
+                       fn(images, targets) -> (mixed_images, soft_labels).
 
     Returns:
         dict with keys "loss" and "acc" (average over epoch).
@@ -49,6 +53,10 @@ def train_one_epoch(
         q_lengths = q_lengths.to(device)
         targets = targets.to(device)
 
+        if batch_aug_fn is not None:
+            # v2.MixUp / v2.CutMix returns (mixed_images, soft_labels)
+            images, targets = batch_aug_fn(images, targets)
+
         logits = model(images, questions, q_lengths)
         loss = criterion(logits, targets)
 
@@ -60,7 +68,7 @@ def train_one_epoch(
         if scheduler is not None:
             scheduler.step()
 
-        # Accuracy (supports both hard and soft labels)
+        # Accuracy on original (non-mixed) labels
         preds = logits.argmax(dim=1)
         true_labels = targets if targets.dim() == 1 else targets.argmax(dim=1)
         acc = (preds == true_labels).float().mean().item()
@@ -73,6 +81,16 @@ def train_one_epoch(
                 "Train Epoch %d | Batch %3d/%d | Loss %.4f | Acc %.4f",
                 epoch, batch_idx, len(loader), loss_meter.avg, acc_meter.avg,
             )
+
+        # Per-batch W&B logging (no-op if W&B not active)
+        global_step = (epoch - 1) * len(loader) + batch_idx
+        log_wandb({
+            "train/batch_loss": loss_meter.val,
+            "train/batch_acc": acc,
+            "train/running_loss": loss_meter.avg,
+            "train/running_acc": acc_meter.avg,
+            "lr": optimizer.param_groups[0]["lr"],
+        }, step=global_step)
 
     elapsed = time.time() - start
     logger.info(

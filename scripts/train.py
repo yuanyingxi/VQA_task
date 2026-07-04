@@ -1,10 +1,9 @@
 """
 Usage:
-    python -m scripts.train [--epochs N] [--batch_size N] [--lr_backbone F] [--lr_head F] ...
+    python -m scripts.train [--epochs N] [--batch_size N] [--lr_image F] [--lr_text F] ...
 """
 import argparse
 import importlib
-import itertools
 import json
 import os
 import sys
@@ -23,7 +22,6 @@ except ImportError:
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from torchvision import transforms
 
 warnings.filterwarnings(
     "ignore",
@@ -32,6 +30,7 @@ warnings.filterwarnings(
 )
 
 from src.utils import set_seed, get_logger, now_str
+from src.wb_utils import init_wandb, log_wandb, finish_wandb
 from src.dataset import (
     build_answer_vocab,
     build_question_vocab,
@@ -47,17 +46,26 @@ from src.configs.path_cfgs import (
 from src.engine import train_one_epoch, validate, predict
 from src.configs import get_config
 import src.configs.path_cfgs as path_cfg 
+from src.augmentation import build_train_transform, build_val_transform, get_batch_aug_fn
 
 # ---------------------------------------------------------------------------
 # Model registry — add new models here
 # ---------------------------------------------------------------------------
 _MODEL_REGISTRY = {
     "vgg_lstm_concat": ("src.models.vgg_lstm_concat", "VGG_LSTM_Concat"),
+    "vgg_bert_concat": ("src.models.vgg_bert_concat", "VGG_BERT_Concat"),
+    "vgg_deberta_concat": ("src.models.vgg_deberta_concat", "VGG_DeBERTa_Concat"),
+    "vgg_distilbert_concat": ("src.models.vgg_distilbert_concat", "VGG_DistilBERT_Concat"),
+    "vgg_roberta_concat": ("src.models.vgg_roberta_concat", "VGG_RoBERTa_Concat"),
     "res50_lstm_concat": ("src.models.res50_lstm_concat", "ResNet_LSTM_Concat"),
     "vit_lstm_concat": ("src.models.vit_lstm_concat", "ViT_LSTM_Concat"),
     "convnext_lstm_concat": ("src.models.convnext_lstm_concat", "ConvNeXt_LSTM_Concat"),
     "convnext_bert_concat": ("src.models.convnext_bert_concat", "ConvNeXt_BERT_Concat"),
     "vit_bert_concat": ("src.models.vit_bert_concat", "ViT_BERT_Concat"),
+    "convnext_deberta_concat": ("src.models.convnext_deberta_concat", "ConvNeXt_DeBERTa_Concat"),
+    "convnext_distilbert_concat": ("src.models.convnext_distilbert_concat", "ConvNeXt_DistilBERT_Concat"),
+    "convnext_roberta_concat": ("src.models.convnext_roberta_concat", "ConvNeXt_RoBERTa_Concat"),
+    "convnext_deberta_crossattn": ("src.models.convnext_deberta_crossattn", "ConvNeXt_DeBERTa_CrossAttention"),
 }
 
 
@@ -80,19 +88,23 @@ def train_model(
     *,
     epochs: Optional[int] = None,
     batch_size: Optional[int] = None,
-    lr_backbone: Optional[float] = None,
-    lr_head: Optional[float] = None,
+    lr_image: Optional[float] = None,
+    lr_text: Optional[float] = None,
     weight_decay: Optional[float] = None,
     seed: Optional[int] = None,
     top_k_answers: Optional[int] = None,
     early_stop: bool = False,
     patience: Optional[int] = None,
     use_soft: Optional[bool] = None,
+    text_encoder: Optional[str] = None,
+    cache_images: bool = True,
+    augmentation: Optional[str] = None,
     max_train_samples: Optional[int] = None,
     max_val_samples: Optional[int] = None,
     save_dir: Optional[str] = None,
     log_dir: Optional[str] = None,
     trial=None,
+    no_wandb: bool = False,
 ) -> float:
     """
     train VQA model with given hyper-params, return best val VQA Acc.
@@ -105,14 +117,16 @@ def train_model(
 
     epochs = epochs if epochs is not None else _cfg("EPOCHS", 30)
     batch_size = batch_size if batch_size is not None else _cfg("BATCH_SIZE", 64)
-    lr_head = lr_head if lr_head is not None else _cfg("LR_HEAD", 1e-4)
-    lr_backbone = lr_backbone if lr_backbone is not None else _cfg("LR_BACKBONE", lr_head * 0.1)
+    lr_text = lr_text if lr_text is not None else _cfg("LR_TEXT", 1e-4)
+    lr_image = lr_image if lr_image is not None else _cfg("LR_IMAGE", lr_text * 0.1)
     weight_decay = weight_decay if weight_decay is not None else _cfg("WEIGHT_DECAY", 0.0)
     seed = seed if seed is not None else _cfg("SEED", 42)
     top_k_answers = top_k_answers if top_k_answers is not None else _cfg("ANSWER_TOP_K", 1000)
     patience = patience if patience is not None else _cfg("PATIENCE", 3)
     use_soft = use_soft if use_soft is not None else getattr(cfg, "USE_SOFT_LABEL", False)
-    use_bert = "bert" in cfg.MODEL_NAME
+    use_tf_text_encoder = hasattr(cfg, "TEXT_ENCODER")
+    text_encoder_name = text_encoder or getattr(cfg, "TEXT_ENCODER", None)
+    text_max_len = getattr(cfg, "TEXT_MAX_LEN", None)
 
     # ── paths ──
     project_root = Path(path_cfg.PROJECT_ROOT)
@@ -135,19 +149,21 @@ def train_model(
 
     # ── seed / device ──
     set_seed(seed)
+    lr_fusion = getattr(cfg, "LR_FUSION", lr_text)
+    wd_fusion = getattr(cfg, "WEIGHT_DECAY_FUSION", weight_decay)
     logger.info(
-        "Hyper-params: epochs=%d  batch=%d  backbone_lr=%.6f  head_lr=%.6f  wd=%.1e  "
-        "seed=%d  top_k=%d  early_stop=%s  patience=%d  soft_label=%s",
-        epochs, batch_size, lr_backbone, lr_head, weight_decay,
-        seed, top_k_answers, early_stop, patience,
-        use_soft,
+        "Hyper-params: epochs=%d  batch=%d  seed=%d  top_k=%d  early_stop=%s  patience=%d  soft_label=%s",
+        epochs, batch_size, seed, top_k_answers, early_stop, patience, use_soft,
+    )
+    logger.info(
+        "Hyper-params (LR-related): image_lr=%.6f  text_lr=%.6f  fusion_lr=%.6f  wd=%.1e  fusion_wd=%.1e",
+        lr_image, lr_text, lr_fusion, weight_decay, wd_fusion,
     )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     logger.info("Using device: %s", device)
 
     # ── Load annotations ──
-    logger.info("Loading annotations...")
     with open(TRAIN_ANN, "r", encoding="utf-8") as f:
         train_ann = json.load(f)
     with open(VAL_ANN, "r", encoding="utf-8") as f:
@@ -158,15 +174,11 @@ def train_model(
     if max_val_samples:
         val_ann = val_ann[:max_val_samples]
 
-    logger.info("Train samples: %d  Val samples: %d", len(train_ann), len(val_ann))
-
     # ── Build vocab ──
-    logger.info("Building answer vocabulary (top_k=%d)...", top_k_answers)
     answer_to_idx, idx_to_answer = build_answer_vocab(
         train_ann + val_ann, top_k=top_k_answers,
     )
     num_answers = len(answer_to_idx)
-    logger.info("Answer vocab size: %d", num_answers)
 
     # Save answer vocab
     os.makedirs(save_dir, exist_ok=True)
@@ -176,33 +188,40 @@ def train_model(
             "idx_to_answer": {int(k): v for k, v in idx_to_answer.items()},
         }, f)
 
-    logger.info("Building question vocabulary...")
     word_to_idx, _, vocab_size = build_question_vocab(
         train_ann + val_ann, max_vocab=MAX_QUSETION_VOCAB,
     )
-    logger.info("Question vocab size: %d", vocab_size)
 
     with open(os.path.join(save_dir, "question_vocab.json"), "w", encoding="utf-8") as f:
         json.dump(word_to_idx, f)
 
+    logger.info(
+        "Data: train=%d  val=%d  answer_vocab=%d  question_vocab=%d",
+        len(train_ann), len(val_ann), num_answers, vocab_size,
+    )
+
     # ── Datasets & DataLoaders ──
-    transform = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-    ])
+    aug_name = augmentation if augmentation is not None else getattr(cfg, "AUGMENTATION", None)
+    logger.info("Data augmentation: %s", aug_name if aug_name else "none")
+    train_transform = build_train_transform(aug_name)
+    val_transform = build_val_transform()
+    batch_aug_fn = get_batch_aug_fn(aug_name, num_classes=num_answers)  # None for non-mixup/cutmix augs
 
     train_dataset = VizWizVQADataset(
         ann_path=TRAIN_ANN, img_root=TRAIN_IMG_ROOT,
         answer_to_idx=answer_to_idx, word_to_idx=word_to_idx,
-        transform=transform, max_samples=max_train_samples,
-        use_soft_label=use_soft, use_bert=use_bert,
+        transform=train_transform, max_samples=max_train_samples,
+        use_soft_label=use_soft, use_tf_text_encoder=use_tf_text_encoder,
+        text_encoder_name=text_encoder_name, text_max_len=text_max_len,
+        cache_images=False if aug_name else cache_images,
     )
     val_dataset = VizWizVQADataset(
         ann_path=VAL_ANN, img_root=VAL_IMG_ROOT,
         answer_to_idx=answer_to_idx, word_to_idx=word_to_idx,
-        transform=transform, max_samples=max_val_samples,
-        use_soft_label=use_soft, use_bert=use_bert,
+        transform=val_transform, max_samples=max_val_samples,
+        use_soft_label=use_soft, use_tf_text_encoder=use_tf_text_encoder,
+        text_encoder_name=text_encoder_name, text_max_len=text_max_len,
+        cache_images=cache_images,
     )
 
     train_loader = DataLoader(
@@ -222,27 +241,43 @@ def train_model(
     logger.info("Model parameters: %.2fM", sum(p.numel() for p in model.parameters()) / 1e6)
     logger.info("Trainable parameters: %.2fM",
                 sum(p.numel() for p in model.parameters() if p.requires_grad) / 1e6)
+    
 
     # ── Optimizer, loss, scheduler ──
     # Discriminative learning rates:
-    #   backbone :  lr_backbone (protect pretrained features)
-    #   head:       lr_head     (learn new task from scratch)
-    backbone_params = [
+    #   image_encoder: lr_image  (protect pretrained features)
+    #   text_encoder:  lr_text   (pretrained language model)
+    #   fusion head:   lr_fusion (randomly initialized)
+    image_params = [
         p for p in model.image_encoder.parameters() if p.requires_grad
     ]
-    head_params = [
-        p for p in itertools.chain(
-            model.text_encoder.parameters(), model.fusion.parameters(),
-        ) if p.requires_grad
-    ]
-    optimizer = torch.optim.AdamW([
-        {"params": backbone_params, "lr": lr_backbone},
-        {"params": head_params,    "lr": lr_head},
-    ], weight_decay=weight_decay)
-    logger.info(
-        "Optimizer: backbone_lr=%.6f  head_lr=%.6f  weight_decay=%.1e",
-        lr_backbone, lr_head, weight_decay,
-    )
+
+    # Separate fusion head only when the model exposes both text_encoder and fusion.
+    # This keeps concat/simple-fusion baselines compatible with the original 2-group setup.
+    if hasattr(model, "text_encoder") and hasattr(model, "fusion"):
+        text_params = [
+            p for p in model.text_encoder.parameters() if p.requires_grad
+        ]
+        fusion_params = [
+            p for p in model.fusion.parameters() if p.requires_grad
+        ]
+        optimizer = torch.optim.AdamW([
+            {"params": image_params,  "lr": lr_image,  "weight_decay": weight_decay},
+            {"params": text_params,   "lr": lr_text,   "weight_decay": weight_decay},
+            {"params": fusion_params, "lr": lr_fusion, "weight_decay": wd_fusion},
+        ])
+    else:
+        # Fallback for models without separate text_encoder/fusion attributes:
+        # group all non-image trainable parameters as the "head".
+        image_ids = {id(p) for p in image_params}
+        head_params = [
+            p for p in model.parameters()
+            if p.requires_grad and id(p) not in image_ids
+        ]
+        optimizer = torch.optim.AdamW([
+            {"params": image_params, "lr": lr_image},
+            {"params": head_params,  "lr": lr_text},
+        ], weight_decay=weight_decay)
     criterion = nn.CrossEntropyLoss()
 
     num_batches_per_epoch = len(train_loader)
@@ -266,6 +301,58 @@ def train_model(
         total_batches - warmup_batches, epochs - warmup_epochs,
     )
 
+    # ── W&B init ──
+    aug_label = aug_name if aug_name else "baseline"
+    wb_project = os.environ.get("WANDB_PROJECT", "vizwiz-vqa")
+    wb_run_name = f"{model_name}_{aug_label}_{ts}"
+    if trial is not None:
+        wb_run_name = f"{model_name}_{aug_label}_trial{trial.number:03d}_{ts}"
+    wb_tags = ["train", model_name, aug_label]
+    if trial is not None:
+        wb_tags.append("optuna")
+    wb_config = {
+        "model_name": model_name,
+        "augmentation": aug_label,
+        "epochs": epochs,
+        "batch_size": batch_size,
+        "lr_image": lr_image,
+        "lr_text": lr_text,
+        "lr_fusion": lr_fusion,
+        "weight_decay": weight_decay,
+        "weight_decay_fusion": wd_fusion,
+        "seed": seed,
+        "top_k_answers": top_k_answers,
+        "early_stop": early_stop,
+        "patience": patience,
+        "use_soft_label": use_soft,
+        "num_answers": num_answers,
+        "vocab_size": vocab_size,
+        "num_train_samples": len(train_ann),
+        "num_val_samples": len(val_ann),
+        "total_params_M": sum(p.numel() for p in model.parameters()) / 1e6,
+        "trainable_params_M": sum(p.numel() for p in model.parameters() if p.requires_grad) / 1e6,
+    }
+    if text_encoder_name:
+        wb_config["text_encoder"] = text_encoder_name
+    if text_max_len:
+        wb_config["text_max_len"] = text_max_len
+    if trial is not None:
+        wb_config["trial_number"] = trial.number
+
+    wb_active = init_wandb(
+        project=wb_project,
+        run_name=wb_run_name,
+        config=wb_config,
+        tags=wb_tags,
+        group=model_name,
+        job_type="train",
+        enabled=not no_wandb,
+    )
+    if wb_active:
+        logger.info("W&B run: %s (project=%s)", wb_run_name, wb_project)
+    else:
+        logger.info("W&B not active — log files only")
+
     # ── Training loop ──
     best_vqa_acc = 0.0
     best_epoch = -1
@@ -279,7 +366,7 @@ def train_model(
     for epoch in range(1, epochs + 1):
         train_metrics = train_one_epoch(
             model, train_loader, criterion, optimizer, device, epoch, logger,
-            scheduler=scheduler,
+            scheduler=scheduler, batch_aug_fn=batch_aug_fn,
         )
         val_metrics = validate(
             model, val_loader, criterion, device, idx_to_answer, logger,
@@ -301,10 +388,12 @@ def train_model(
             if trial.should_prune():
                 logger.info("Trial %d pruned at epoch %d (VQA=%.4f)",
                             trial.number, epoch, val_metrics["vqa_acc"])
+                log_wandb({"trial/pruned": 1, "trial/prune_epoch": epoch}, step=epoch)
                 raise optuna.TrialPruned()
 
         # Track best model in memory only (no disk I/O during training)
-        if val_metrics["vqa_acc"] > best_vqa_acc:
+        is_new_best = val_metrics["vqa_acc"] > best_vqa_acc
+        if is_new_best:
             best_vqa_acc = val_metrics["vqa_acc"]
             best_epoch = epoch
             best_state_dict = model.state_dict()
@@ -312,13 +401,33 @@ def train_model(
             logger.info("New best VQA Acc: %.4f at epoch %d", best_vqa_acc, best_epoch)
         else:
             epochs_no_improve += 1
-            if early_stop and epochs_no_improve >= patience:
-                logger.info(
-                    "Early stopping at epoch %d: no improvement for %d epochs "
-                    "(best VQA %.4f at epoch %d)",
-                    epoch, epochs_no_improve, best_vqa_acc, best_epoch,
-                )
-                break
+
+        # ── W&B per-epoch logging ──
+        lr_metrics = {}
+        group_names = ["image", "text", "fusion"]
+        for i, pg in enumerate(optimizer.param_groups):
+            name = group_names[i] if i < len(group_names) else f"group_{i}"
+            lr_metrics[f"lr/{name}"] = pg["lr"]
+        log_wandb({
+            "train/epoch_loss": train_metrics["loss"],
+            "train/epoch_acc": train_metrics["acc"],
+            "val/loss": val_metrics["loss"],
+            "val/acc": val_metrics["acc"],
+            "val/vqa_acc": val_metrics["vqa_acc"],
+            "best/vqa_acc": best_vqa_acc,
+            "best/epoch": best_epoch,
+            "is_new_best": 1 if is_new_best else 0,
+            **lr_metrics,
+        }, step=epoch)
+
+        # Early stopping (after W&B log so this epoch's metrics are recorded)
+        if not is_new_best and early_stop and epochs_no_improve >= patience:
+            logger.info(
+                "Early stopping at epoch %d: no improvement for %d epochs "
+                "(best VQA %.4f at epoch %d)",
+                epoch, epochs_no_improve, best_vqa_acc, best_epoch,
+            )
+            break
 
     logger.info("=" * 60)
     logger.info("Training finished. Best VQA Acc: %.4f at epoch %d", best_vqa_acc, best_epoch)
@@ -343,6 +452,14 @@ def train_model(
     else:
         logger.warning("No best model saved (no improvement over initial 0.0 VQA)")
 
+    # ── W&B final log & finish ──
+    log_wandb({
+        "final/best_vqa_acc": best_vqa_acc,
+        "final/best_epoch": best_epoch,
+        "final/total_epochs_trained": epoch,
+    })
+    finish_wandb()
+
     return best_vqa_acc
 
 
@@ -356,8 +473,8 @@ def parse_args() -> argparse.Namespace:
                              "default: {MODEL_NAME}, env: VQA_MODEL_NAME)")
     parser.add_argument("--epochs", type=int, default=None, help="Number of epochs")
     parser.add_argument("--batch_size", type=int, default=None, help="Batch size")
-    parser.add_argument("--lr_backbone", type=float, default=None, help="Backbone learning rate")
-    parser.add_argument("--lr_head", type=float, default=None, help="Head (text encoder + fusion) learning rate")
+    parser.add_argument("--lr_image", type=float, default=None, help="Image encoder learning rate")
+    parser.add_argument("--lr_text", type=float, default=None, help="Text encoder learning rate")
     parser.add_argument("--weight_decay", type=float, default=None, help="Weight decay")
     parser.add_argument("--top_k_answers", type=int, default=None, help="Top-K answer vocab")
     parser.add_argument("--seed", type=int, default=None, help="Random seed")
@@ -373,6 +490,14 @@ def parse_args() -> argparse.Namespace:
                         help="Early-stopping patience (epochs with no improvement)")
     parser.add_argument("--soft_label", action="store_true",
                         help="Use soft labels (default: from config USE_SOFT_LABEL)")
+    parser.add_argument("--text_encoder", type=str, default=None,
+                        help="Pretrained text encoder name (overrides config)")
+    parser.add_argument("--no_cache_images", action="store_true",
+                        help="Disable preloading images into RAM (save memory, slower I/O)")
+    parser.add_argument("--augmentation", type=str, default=None,
+                        help="Data augmentation: random_crop | random_rotation | brightness | gaussian_blur | cutout | augmix | mixup | cutmix")
+    parser.add_argument("--no_wandb", action="store_true",
+                        help="Disable Weights & Biases logging (log files still work)")
     return parser.parse_args()
 
 
@@ -397,7 +522,7 @@ def main() -> None:
     # Fill args from config where not explicitly provided
     default_map = {
         "epochs": "EPOCHS", "batch_size": "BATCH_SIZE",
-        "lr_backbone": "LR_BACKBONE", "lr_head": "LR_HEAD",
+        "lr_image": "LR_IMAGE", "lr_text": "LR_TEXT",
         "weight_decay": "WEIGHT_DECAY", "seed": "SEED",
         "top_k_answers": "ANSWER_TOP_K", "patience": "PATIENCE",
     }
@@ -415,18 +540,22 @@ def main() -> None:
         model_name=model_name,
         epochs=args.epochs,
         batch_size=args.batch_size,
-        lr_backbone=args.lr_backbone,
-        lr_head=args.lr_head,
+        lr_image=args.lr_image,
+        lr_text=args.lr_text,
         weight_decay=args.weight_decay,
         seed=args.seed,
         top_k_answers=args.top_k_answers,
         early_stop=args.early_stop,
         patience=args.patience,
         use_soft=args.soft_label,
+        text_encoder=args.text_encoder,
+        cache_images=not args.no_cache_images,
+        augmentation=args.augmentation,
         max_train_samples=args.max_train_samples,
         max_val_samples=args.max_val_samples,
         save_dir=args.save_dir or cfg.CKPT_DIR,
         log_dir=args.log_dir or cfg.LOG_DIR,
+        no_wandb=args.no_wandb,
     )
 
 

@@ -1,4 +1,4 @@
-import os
+﻿import os
 from pathlib import Path
 from src.configs.path_cfgs import (
     PROJECT_ROOT, TRAIN_ANN, VAL_ANN, TEST_ANN,
@@ -31,8 +31,8 @@ DROPOUT       = 0.5
 # ---------------------------------------------------------------------------
 SEED          = 42
 BATCH_SIZE    = 64
-LR_BACKBONE   = 5e-5
-LR_HEAD       = 5e-4
+LR_IMAGE  = 5e-5
+LR_TEXT  = 5e-4
 WEIGHT_DECAY  = 0.05                # L2 regularization coefficient
 EPOCHS        = 30
 NUM_WORKERS   = 4                # data loader workers

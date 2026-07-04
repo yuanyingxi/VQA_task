@@ -1,4 +1,4 @@
-"""
+﻿"""
 ConvNeXt-Base + BERT + Concat configuration for VizWiz-VQA.
 """
 import os
@@ -7,7 +7,7 @@ from pathlib import Path
 from src.configs.path_cfgs import (
     PROJECT_ROOT,
     TRAIN_ANN, VAL_ANN, TEST_ANN,
-    TRAIN_IMG_ROOT, VAL_IMG_ROOT, TEST_IMG_ROOT,
+    TRAIN_IMG_ROOT, VAL_IMG_ROOT, TEST_IMG_ROOT, TEXT_MAX_LEN
 )
 
 # Model name (overridable via env var)
@@ -23,6 +23,7 @@ BEST_CKPT_PATH = str(Path(CKPT_DIR) / "best.pt")
 # ---------------------------------------------------------------------------
 IMG_ENCODER    = "convnext_base"        # visual backbone
 IMG_FEAT_DIM   = 1024                   # ConvNeXt-B avgpool feature dim
+TEXT_ENCODER   = "bert-base-uncased"   
 TEXT_FEAT_DIM  = 768                    # BERT-base [CLS] output dim
 FUSION_DIM     = 1792                   # 1024 + 768, concatenated
 MLP_HIDDEN     = 1024                   # fusion MLP hidden layer size
@@ -33,8 +34,8 @@ DROPOUT        = 0.5
 # ---------------------------------------------------------------------------
 SEED           = 42
 BATCH_SIZE     = 64
-LR_BACKBONE  = 5e-5                 # ConvNeXt-B
-LR_HEAD      = 5e-4                 # BERT + fusion
+LR_IMAGE  = 5e-5                 # ConvNeXt-B
+LR_TEXT  = 5e-4                 # BERT + fusion
 WEIGHT_DECAY   = 0.05               # BERT-typical weight decay
 EPOCHS         = 30
 NUM_WORKERS    = 4

@@ -28,6 +28,7 @@ outputs/
 .cache/
 *.cache/
 torch_hub/
+wandb/
 
 # ─── 数据集 ───
 data/VizWiz-VQA/raw/train/

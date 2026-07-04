@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 from src.configs.path_cfgs import (
     MAX_QUSETION_VOCAB, MAX_QUESTION, ANSWER_TOP_K,
-    PAD_TOKEN, UNK_TOKEN, TEXT_ENCODER, BERT_MAX_LEN,
+    PAD_TOKEN, UNK_TOKEN, TEXT_MAX_LEN,
 )
 
 # ---------------------------------------------------------------------------
@@ -205,20 +205,26 @@ class VizWizVQADataset(Dataset):
         transform: Optional[callable] = None,
         max_samples: Optional[int] = None,
         use_soft_label: bool = False,
-        use_bert: bool = False,     
+        use_tf_text_encoder: bool = False,
+        text_encoder_name: str = None, 
+        text_max_len: int = None,
+        cache_images: bool = True,
     ) -> None:
         """
         Initialize dataset.
 
         Args:
-            ann_path:       Path to JSON annotation file.
-            img_root:       Root directory containing images.
-            answer_to_idx:  Answer string -> class index mapping.
-            word_to_idx:    Word -> index mapping for question tokenizer. (LSTM)
-            transform:        Optional torchvision transform (e.g. ToTensor, Normalize).
-            max_samples:      If set, limit to first N records (for debugging).
-            use_soft_label:   If True, build soft distribution targets; else use hard (most frequent).
-            use_bert:       If True, use bert
+            ann_path:               Path to JSON annotation file.
+            img_root:               Root directory containing images.
+            answer_to_idx:          Answer string -> class index mapping.
+            word_to_idx:            Word -> index mapping for question tokenizer. (LSTM)
+            transform:              Optional torchvision transform (e.g. ToTensor, Normalize).
+            max_samples:            If set, limit to first N records (for debugging).
+            use_soft_label:         If True, build soft distribution targets; else use hard (most frequent).
+            use_tf_text_encoder:    If True, use pretrained transformer text encoder (BERT/DeBERTa).
+            text_encoder_name:      Pretrained model name for AutoTokenizer (e.g. bert-base-uncased).
+            text_max_len:           Max sequence length for pretrained tokenizer.
+            cache_images:           If True (default), preload all images into RAM.
         """
         super().__init__()
         with open(ann_path, "r", encoding="utf-8") as f:
@@ -232,17 +238,21 @@ class VizWizVQADataset(Dataset):
         self.word_to_idx = word_to_idx
         self.transform = transform
         self.use_soft_label = use_soft_label
-        self.use_bert = use_bert
+        self.use_tf_text_encoder = use_tf_text_encoder
+        self.text_encoder_name = text_encoder_name or "bert-base-uncased"
+        self.text_max_len = text_max_len or TEXT_MAX_LEN
 
-        if use_bert:
-            from transformers import BertTokenizer
-            self.tokenizer = BertTokenizer.from_pretrained(TEXT_ENCODER)
-            self.bert_max_len = BERT_MAX_LEN
+        if use_tf_text_encoder:
+            if "deberta" in self.text_encoder_name:
+                from transformers import DebertaV2Tokenizer
+                self.tokenizer = DebertaV2Tokenizer.from_pretrained(self.text_encoder_name)
+            else:
+                from transformers import AutoTokenizer
+                self.tokenizer = AutoTokenizer.from_pretrained(self.text_encoder_name)
 
         # ── Preload all images into RAM ─────────────────────────────────
-        # Disable with: export VQA_CACHE_IMAGES=0
         self.images: Optional[List[torch.Tensor]] = None
-        if os.environ.get("VQA_CACHE_IMAGES", "1") != "0":
+        if cache_images:
             logger.info("Preloading %d images from %s ...", len(self.annotations), img_root)
             self.images = []
             for i, ann in enumerate(self.annotations):
@@ -271,16 +281,16 @@ class VizWizVQADataset(Dataset):
                 image = self.transform(image)
 
         # --- question ---
-        if self.use_bert:   # use bert
+        if self.use_tf_text_encoder:
             encoded = self.tokenizer(
                 ann["question"],
                 padding="max_length",
                 truncation=True,
-                max_length=self.bert_max_len,
+                max_length=self.text_max_len,
                 return_tensors="pt",
             )
             q_indices = encoded["input_ids"].squeeze(0)          # (max_len,)
-            q_length = encoded["attention_mask"].squeeze(0)      # (max_len,) — 注意!
+            q_length = encoded["attention_mask"].squeeze(0)      # (max_len,)
         else:   # use lstm
             q_indices, q_length = encode_question(ann["question"], self.word_to_idx)
 

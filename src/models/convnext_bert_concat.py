@@ -110,6 +110,7 @@ class BERTEncoder(nn.Module):
         super().__init__()
 
         self.bert = BertModel.from_pretrained("bert-base-uncased")
+        logger.info("BERT-base loaded with pretrained weights (bert-base-uncased).")
         total = sum(p.numel() for p in self.bert.parameters()) / 1e6
 
         if freeze_bert:
@@ -167,6 +168,7 @@ class ConvNeXt_BERT_Concat(nn.Module):
         vocab_size: int = None,       # kept for API compatibility, unused
         num_answers: int = None,
         freeze_backbone: bool = FREEZE_BACKBONE,
+        freeze_encoder_layers: int = FREEZE_ENCODER_LAYERS, 
         freeze_bert: bool = FREEZE_BERT, 
         freeze_bert_layers: int = FREEZE_BERT_ENCODER_LAYERS,
         mlp_hidden: int = MLP_HIDDEN,
@@ -176,10 +178,10 @@ class ConvNeXt_BERT_Concat(nn.Module):
 
         self.image_encoder = ConvNeXtEncoder(
             freeze_backbone=freeze_backbone,
-            freeze_encoder_layers=FREEZE_ENCODER_LAYERS,
+            freeze_encoder_layers=freeze_encoder_layers,
         )
         self.text_encoder = BERTEncoder(
-            freeze_bert=FREEZE_BERT, 
+            freeze_bert=freeze_bert, 
             freeze_bert_layers=freeze_bert_layers,
         )
 

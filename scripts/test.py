@@ -13,13 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import torch
 from torch.utils.data import DataLoader
-from torchvision import transforms
 
 from src.configs import get_config
 from src.utils import get_logger, AverageMeter, now_str
+from src.wb_utils import init_wandb, log_wandb, finish_wandb
 from src.dataset import VizWizVQADataset, build_question_vocab
 from src.engine import predict
 from src.metrics import vqa_accuracy, sbert_similarity
+from src.augmentation import build_val_transform
 
 from src.configs.path_cfgs import (
     TRAIN_ANN, VAL_ANN, TEST_ANN,
@@ -32,11 +33,19 @@ from src.configs.path_cfgs import (
 # ---------------------------------------------------------------------------
 _MODEL_REGISTRY = {
     "vgg_lstm_concat": ("src.models.vgg_lstm_concat", "VGG_LSTM_Concat"),
+    "vgg_bert_concat": ("src.models.vgg_bert_concat", "VGG_BERT_Concat"),
+    "vgg_deberta_concat": ("src.models.vgg_deberta_concat", "VGG_DeBERTa_Concat"),
+    "vgg_distilbert_concat": ("src.models.vgg_distilbert_concat", "VGG_DistilBERT_Concat"),
+    "vgg_roberta_concat": ("src.models.vgg_roberta_concat", "VGG_RoBERTa_Concat"),
     "res50_lstm_concat": ("src.models.res50_lstm_concat", "ResNet_LSTM_Concat"),
     "vit_lstm_concat": ("src.models.vit_lstm_concat", "ViT_LSTM_Concat"),
     "convnext_lstm_concat": ("src.models.convnext_lstm_concat", "ConvNeXt_LSTM_Concat"),
     "convnext_bert_concat": ("src.models.convnext_bert_concat", "ConvNeXt_BERT_Concat"),
     "vit_bert_concat": ("src.models.vit_bert_concat", "ViT_BERT_Concat"),
+    "convnext_deberta_concat": ("src.models.convnext_deberta_concat", "ConvNeXt_DeBERTa_Concat"),
+    "convnext_distilbert_concat": ("src.models.convnext_distilbert_concat", "ConvNeXt_DistilBERT_Concat"),
+    "convnext_roberta_concat": ("src.models.convnext_roberta_concat", "ConvNeXt_RoBERTa_Concat"),
+    "convnext_deberta_crossattn": ("src.models.convnext_deberta_crossattn", "ConvNeXt_DeBERTa_CrossAttention"),
 }
 
 
@@ -62,6 +71,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch_size", type=int, default=None, help="Batch size")
     parser.add_argument("--save_dir", type=str, default=None,
                         help="Directory with vocab files (default: checkpoints/<model_name>)")
+    parser.add_argument("--no_cache_images", action="store_true",
+                        help="Disable preloading images into RAM (save memory, slower I/O)")
+    parser.add_argument("--no_wandb", action="store_true",
+                        help="Disable Weights & Biases logging (log files still work)")
     return parser.parse_args()
 
 
@@ -96,23 +109,54 @@ def main() -> None:
         model_name, args.split, args.batch_size, args.ckpt, device, cfg.NUM_WORKERS,
     )
 
-    # ── Load checkpoint ───────────────────────────────────────────────
-    logger.info("Loading checkpoint from %s", args.ckpt)
+    # ── Load checkpoint & vocabs ──
     checkpoint = torch.load(args.ckpt, map_location="cpu")
 
-    # ── Load vocabs ───────────────────────────────────────────────────
     save_dir = args.save_dir
     with open(os.path.join(save_dir, "answer_vocab.json"), "r", encoding="utf-8") as f:
         vocab_data = json.load(f)
     answer_to_idx = vocab_data["answer_to_idx"]
     idx_to_answer = {int(k): v for k, v in vocab_data["idx_to_answer"].items()}
     num_answers = len(answer_to_idx)
-    logger.info("Answer vocab size: %d", num_answers)
 
     with open(os.path.join(save_dir, "question_vocab.json"), "r", encoding="utf-8") as f:
         word_to_idx = json.load(f)
     vocab_size = len(word_to_idx)
-    logger.info("Question vocab size: %d", vocab_size)
+
+    logger.info(
+        "Checkpoint: %s (epoch %s) | answer_vocab=%d  question_vocab=%d",
+        args.ckpt, checkpoint.get("epoch", "?"), num_answers, vocab_size,
+    )
+
+    # ── W&B init ──
+    ckpt_basename = os.path.splitext(os.path.basename(args.ckpt))[0]
+    aug_label = ckpt_basename.replace("best_", "", 1) if ckpt_basename.startswith("best_") else ckpt_basename
+    if aug_label in ("best", "") or aug_label.startswith("20"):  # timestamp/baseline
+        aug_label = "baseline"
+    wb_project = os.environ.get("WANDB_PROJECT", "vizwiz-vqa")
+    wb_run_name = f"{model_name}_{args.split}_{aug_label}_{ts}"
+    wb_tags = ["eval", model_name, aug_label]
+    wb_config = {
+        "model_name": model_name,
+        "ckpt": args.ckpt,
+        "split": args.split,
+        "batch_size": args.batch_size,
+        "augmentation": aug_label,
+        "ckpt_epoch": checkpoint.get("epoch", "?"),
+        "num_answers": num_answers,
+        "vocab_size": vocab_size,
+    }
+    wb_active = init_wandb(
+        project=wb_project,
+        run_name=wb_run_name,
+        config=wb_config,
+        tags=wb_tags,
+        group=model_name,
+        job_type="eval",
+        enabled=not args.no_wandb,
+    )
+    if wb_active:
+        logger.info("W&B run: %s (project=%s)", wb_run_name, wb_project)
 
     # Disable image preloading — test doesn't need it
     os.environ.setdefault("VQA_CACHE_IMAGES", "0")
@@ -125,13 +169,11 @@ def main() -> None:
         ann_path = TEST_ANN
         img_root = TEST_IMG_ROOT
 
-    transform = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-    ])
+    transform = build_val_transform()
 
-    use_bert = "bert" in model_name
+    use_tf_text_encoder = hasattr(cfg, "TEXT_ENCODER")
+    text_encoder_name = getattr(cfg, "TEXT_ENCODER", None)
+    text_max_len = getattr(cfg, "TEXT_MAX_LEN", None)
     dataset = VizWizVQADataset(
         ann_path=ann_path,
         img_root=img_root,
@@ -139,9 +181,11 @@ def main() -> None:
         word_to_idx=word_to_idx,
         transform=transform,
         max_samples=None,
-        use_bert=use_bert,
+        use_tf_text_encoder=use_tf_text_encoder,
+        text_encoder_name=text_encoder_name,
+        text_max_len=text_max_len,
+        cache_images=not args.no_cache_images,
     )
-    logger.info("Loaded %s split with %d samples", args.split, len(dataset))
 
     loader = DataLoader(
         dataset,
@@ -160,7 +204,8 @@ def main() -> None:
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)
     model.eval()
-    logger.info("Model loaded from epoch %d", checkpoint.get("epoch", "?"))
+
+    logger.info("Data: %s split, %d samples | device=%s", args.split, len(dataset), device)
 
     # ── Predict ───────────────────────────────────────────────────────
     predictions = predict(model, loader, device, idx_to_answer)
@@ -198,7 +243,6 @@ def main() -> None:
 
     # ── SBERT Similarity ───────────────────────────────────────────────
     sbert_meter = AverageMeter()
-    logger.info("Computing SBERT similarity...")
     for pred in predictions:
         img_id = pred["image"]
         gt_answers = gt_map.get(img_id, [])
@@ -210,6 +254,14 @@ def main() -> None:
         "%s SBERT Similarity over %d samples: %.4f",
         args.split, sbert_meter.count, sbert_meter.avg,
     )
+
+    # ── W&B eval metrics & finish ──
+    log_wandb({
+        f"{args.split}/vqa_acc": vqa_meter.avg,
+        f"{args.split}/sbert_sim": sbert_meter.avg,
+        f"{args.split}/num_samples": vqa_meter.count,
+    })
+    finish_wandb()
 
 
 if __name__ == "__main__":

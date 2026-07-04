@@ -22,6 +22,5 @@ ANSWER_TOP_K       = 1000     # keep top-K most frequent answers
 PAD_TOKEN = "<pad>"  # fill token for padding
 UNK_TOKEN = "<unk>"  # replacement for out-of-vocabulary words
 
-# BERT Tokenizer (shared by all BERT-based models)
-TEXT_ENCODER = "bert-base-uncased"
-BERT_MAX_LEN = 64
+# TEXT Tokenizer
+TEXT_MAX_LEN = 64

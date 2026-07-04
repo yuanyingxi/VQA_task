@@ -159,6 +159,7 @@ class ConvNeXt_LSTM_Concat(nn.Module):
         vocab_size: int,
         num_answers: int,
         freeze_backbone: bool = FREEZE_BACKBONE,
+        freeze_encoder_layers: int = FREEZE_ENCODER_LAYERS, 
         embed_dim: int = EMBED_DIM,
         lstm_hidden: int = LSTM_HIDDEN,
         fusion_dim: int = FUSION_DIM,
@@ -169,7 +170,7 @@ class ConvNeXt_LSTM_Concat(nn.Module):
 
         self.image_encoder = ConvNeXtEncoder(
             freeze_backbone=freeze_backbone,
-            freeze_encoder_layers=FREEZE_ENCODER_LAYERS
+            freeze_encoder_layers=freeze_encoder_layers
         )
         self.text_encoder = LSTMEncoder(
             vocab_size=vocab_size,

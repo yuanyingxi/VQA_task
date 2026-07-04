@@ -8,3 +8,11 @@ tqdm==4.68.1
 matplotlib==3.10.9         
 sentence-transformers==3.3.1  
 transformers==4.57.6 
+
+# Optional: for VLM zero-shot baseline (scripts/vlm_baseline.py)
+accelerate>=0.34.0
+qwen-vl-utils>=0.0.8
+# flash-attn>=2.6.0  # optional, for faster Qwen2.5-VL attention on Ampere+ GPUs
+
+# Optional: experiment tracking (auto-disabled if not installed or not logged in)
+wandb>=0.16.0

@@ -1,4 +1,4 @@
-"""
+﻿"""
 ConvNeXt-Base + LSTM + Concat configuration for VizWiz-VQA ablation study.
 """
 import os
@@ -35,8 +35,8 @@ DROPOUT       = 0.5
 # ---------------------------------------------------------------------------
 SEED          = 42
 BATCH_SIZE    = 64
-LR_BACKBONE   = 5e-5
-LR_HEAD       = 5e-4
+LR_IMAGE  = 5e-5
+LR_TEXT  = 5e-4
 WEIGHT_DECAY  = 0.05
 EPOCHS        = 30
 NUM_WORKERS   = 4
