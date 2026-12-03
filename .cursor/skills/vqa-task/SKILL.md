@@ -76,10 +76,12 @@ Paper core set ≈ 9 concat models (5 VGG×text + 3 vision×LSTM + best combo).
 - `gaussian_blur` train aug is `p=0.5`, not always-on.
 - Native flaw results are **associations**, not causal; use answerable-only / one-vs-rest controls (`scripts/revision_controls.py`).
 - Synthetic blur $\mathrm{RR}{>}1$ is an unanswerable artifact (`scripts/revision_blur_mechanism.py`).
-- Live manuscript: `papers/wacv-2027-author-kit-template/` (WACV R2 rejected; revision in progress).
+- **Active submission draft:** `papers/icprv-2027-short/` (ICPRv 2027 Short). WACV R2 was rejected; long revision kept at `papers/revision-resubmission/`.
+- **Next-agent handoff + polish checklist:** [papers/icprv-2027-short/AGENT_HANDOFF_AND_POLISH_PLAN.md](../../../papers/icprv-2027-short/AGENT_HANDOFF_AND_POLISH_PLAN.md) — read before continuing paper work. No retraining for this submission line.
 
 ## Where to dig next
 
 - Commands, model table, freeze table, corruption ranges → [reference.md](reference.md)
 - Full narrative docs → `README.md`
 - Ops/non-obvious pitfalls → `AGENTS.md`
+- ICPRv Short status / polish plan → `papers/icprv-2027-short/AGENT_HANDOFF_AND_POLISH_PLAN.md`
