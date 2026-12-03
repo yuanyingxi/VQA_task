@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 720" font-family="Helvetica, Arial, sans-serif">
+  <!-- ============ Defs ============ -->
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3"
+            orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#333333"/>
+    </marker>
+  </defs>
+
+  <!-- ============ Title (可删) ============ -->
+  <text x="560" y="34" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Fig.1 — Unified Dual-Encoder Evaluation Framework</text>
+
+  <!-- ============ Input column ============ -->
+  <!-- Image I -->
+  <rect x="30" y="80" width="125" height="100" rx="8" fill="#ECECEC" stroke="#333333" stroke-width="2"/>
+  <rect x="52" y="100" width="80" height="42" fill="#ffffff" stroke="#999999" stroke-width="1.2"/>
+  <circle cx="72" cy="114" r="5" fill="#999999"/>
+  <polygon points="60,142 82,120 98,138 112,142" fill="none" stroke="#999999" stroke-width="1.5"/>
+  <text x="92" y="166" text-anchor="middle" font-size="13" font-weight="bold" fill="#222">Image I</text>
+
+  <!-- Question Q -->
+  <rect x="175" y="80" width="160" height="100" rx="8" fill="#ECECEC" stroke="#333333" stroke-width="2"/>
+  <text x="255" y="115" text-anchor="middle" font-size="13" font-weight="bold" fill="#222">Question Q</text>
+  <text x="255" y="140" text-anchor="middle" font-size="12" fill="#444">“What is this?”</text>
+  <text x="255" y="160" text-anchor="middle" font-size="11" fill="#666">(free-form text)</text>
+
+  <!-- ============ Encoders ============ -->
+  <!-- Visual Encoder -->
+  <rect x="30" y="260" width="250" height="120" rx="8" fill="#D9E8F5" stroke="#333333" stroke-width="2"/>
+  <text x="155" y="290" text-anchor="middle" font-size="14" font-weight="bold" fill="#0072B2">Visual Encoder</text>
+  <text x="155" y="314" text-anchor="middle" font-size="12" fill="#222">f_v(I; θ_v)</text>
+  <text x="155" y="340" text-anchor="middle" font-size="11" fill="#333">VGG16 / ResNet50 /</text>
+  <text x="155" y="357" text-anchor="middle" font-size="11" fill="#333">ViT-B / ConvNeXt-B</text>
+
+  <!-- Text Encoder -->
+  <rect x="300" y="260" width="250" height="120" rx="8" fill="#D5EBE3" stroke="#333333" stroke-width="2"/>
+  <text x="425" y="290" text-anchor="middle" font-size="14" font-weight="bold" fill="#009E73">Text Encoder</text>
+  <text x="425" y="314" text-anchor="middle" font-size="12" fill="#222">f_t(Q; θ_t)</text>
+  <text x="425" y="340" text-anchor="middle" font-size="11" fill="#333">LSTM / BERT /</text>
+  <text x="425" y="357" text-anchor="middle" font-size="11" fill="#333">RoBERTa / DeBERTa-v3</text>
+
+  <!-- ============ Fusion ============ -->
+  <!-- Concatenation -->
+  <rect x="590" y="285" width="140" height="70" rx="8" fill="#FBEAD0" stroke="#333333" stroke-width="2"/>
+  <text x="660" y="312" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">Concatenation</text>
+  <text x="660" y="334" text-anchor="middle" font-size="13" fill="#222">[z_v; z_t]</text>
+
+  <!-- Fusion + Classifier -->
+  <rect x="760" y="270" width="190" height="100" rx="8" fill="#F7D9A8" stroke="#333333" stroke-width="2"/>
+  <text x="855" y="305" text-anchor="middle" font-size="13" font-weight="bold" fill="#222">Fusion + Classifier</text>
+  <text x="855" y="333" text-anchor="middle" font-size="13" fill="#222">g(·)</text>
+
+  <!-- Answer -->
+  <rect x="980" y="290" width="120" height="70" rx="10" fill="#F4DCEA" stroke="#333333" stroke-width="2"/>
+  <text x="1040" y="318" text-anchor="middle" font-size="13" font-weight="bold" fill="#CC79A7">Answer</text>
+  <text x="1040" y="342" text-anchor="middle" font-size="14" fill="#222">ŷ</text>
+
+  <!-- ============ Controlled-condition banner ============ -->
+  <rect x="590" y="400" width="370" height="42" rx="6" fill="#FBEAD0" stroke="#333333" stroke-width="1.5"/>
+  <text x="775" y="426" text-anchor="middle" font-size="12" fill="#222">Same fusion, optimizer, and training configuration</text>
+
+  <!-- ============ Evaluation strip (dashed) ============ -->
+  <!-- Synthetic Corruption -->
+  <rect x="40" y="520" width="320" height="150" rx="8" fill="#DCEFFB" stroke="#333333" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="200" y="552" text-anchor="middle" font-size="13" font-weight="bold" fill="#222">Synthetic Corruption</text>
+  <text x="200" y="580" text-anchor="middle" font-size="11" fill="#333">Blur / Noise / Brightness /</text>
+  <text x="200" y="598" text-anchor="middle" font-size="11" fill="#333">JPEG / Occlusion</text>
+  <text x="200" y="626" text-anchor="middle" font-size="12" font-style="italic" fill="#0072B2">ΔAcc_m,c</text>
+
+  <!-- Native Quality -->
+  <rect x="400" y="520" width="320" height="150" rx="8" fill="#DCEFFB" stroke="#333333" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="560" y="552" text-anchor="middle" font-size="13" font-weight="bold" fill="#222">Native Quality</text>
+  <text x="560" y="580" text-anchor="middle" font-size="11" fill="#333">Blur / Bright / Dark /</text>
+  <text x="560" y="598" text-anchor="middle" font-size="11" fill="#333">Framing / Obstruction / Rotation</text>
+  <text x="560" y="626" text-anchor="middle" font-size="12" font-style="italic" fill="#0072B2">ΔAcc_m,q</text>
+
+  <!-- Augmentation -->
+  <rect x="760" y="520" width="320" height="150" rx="8" fill="#DCEFFB" stroke="#333333" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="920" y="552" text-anchor="middle" font-size="13" font-weight="bold" fill="#222">Augmentation</text>
+  <text x="920" y="578" text-anchor="middle" font-size="11" fill="#333">Crop / Rotation / Sharpen /</text>
+  <text x="920" y="596" text-anchor="middle" font-size="11" fill="#333">GaussianBlur / CLAHE / Mixup / CutMix</text>
+  <text x="920" y="626" text-anchor="middle" font-size="12" font-style="italic" fill="#0072B2">ΔAcc_m,aug</text>
+
+  <!-- ============ Arrows: data flow ============ -->
+  <path d="M92 180 L92 220 L155 220 L155 258" fill="none" stroke="#333333" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M255 180 L255 220 L425 220 L425 258" fill="none" stroke="#333333" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M280 320 H588" fill="none" stroke="#333333" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M550 320 H588" fill="none" stroke="#333333" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M730 320 H758" fill="none" stroke="#333333" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M950 320 H978" fill="none" stroke="#333333" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- ============ Arrows: output → evaluation axes ============ -->
+  <path d="M1040 360 V492 H920 V518" fill="none" stroke="#333333" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M1040 360 V492 H560 V518" fill="none" stroke="#333333" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M1040 360 V492 H200 V518" fill="none" stroke="#333333" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Evaluation label -->
+  <text x="775" y="478" text-anchor="middle" font-size="12" font-style="italic" fill="#555">Unified robustness evaluation</text>
+</svg>

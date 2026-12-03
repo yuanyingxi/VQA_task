@@ -9,11 +9,7 @@ _CONFIG_REGISTRY = {
     "res50_lstm_concat": "src.configs.res50_lstm_concat_config",
     "vit_lstm_concat": "src.configs.vit_lstm_concat_config",
     "convnext_lstm_concat": "src.configs.convnext_lstm_concat_config",
-    "convnext_bert_concat": "src.configs.convnext_bert_concat_config",
-    "vit_bert_concat": "src.configs.vit_bert_concat_config",
     "convnext_deberta_concat": "src.configs.convnext_deberta_concat_config",
-    "convnext_distilbert_concat": "src.configs.convnext_distilbert_concat_config",
-    "convnext_roberta_concat": "src.configs.convnext_roberta_concat_config",
     "convnext_deberta_crossattn": "src.configs.convnext_deberta_crossattn_config"
 }
 

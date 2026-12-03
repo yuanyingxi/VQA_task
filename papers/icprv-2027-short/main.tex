@@ -1,0 +1,217 @@
+% ICPRv 2027 Short Paper (Resource / empirical evaluation)
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{microtype}
+
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\title{A Confounding-Aware Evaluation Protocol for Dual-Encoder VQA Robustness on VizWiz}
+\titlerunning{Confounding-Aware Dual-Encoder VQA Evaluation on VizWiz}
+% Anonymous for double-blind
+\author{Anonymous Author(s)}
+\authorrunning{Anonymous}
+\institute{Anonymous Institution}
+
+\maketitle
+
+\begin{abstract}
+Assistive visual question answering (VQA) must cope with uncontrolled capture conditions, yet most robustness studies either stress off-the-shelf models with synthetic corruptions or report native quality slices without controlling answerability and multi-label co-occurrence. We present a \emph{resource-style} evaluation protocol for dual-encoder VQA on VizWiz-VQA under a matched fusion and training recipe. The protocol jointly examines ImageNet-C-calibrated synthetic corruptions and human-annotated native quality flaws, and adds answerable-only stratification, one-vs-rest multi-label evaluation, and priority-order sensitivity checks. Across four vision encoder families we find: (1)~synthetic robustness is degradation-specific rather than ranked by reference accuracy; (2)~exclusive native-group effects can shrink or change sign once answerability and multi-label structure are controlled, while synthetic Gaussian blur that raises overall accuracy is largely an ``unanswerable'' prediction artifact; (3)~common image augmentations are architecture-dependent, and Mixup/CutMix consistently hurt on this natively degraded test distribution. The protocol and controls are intended as reusable evaluation methodology for pattern-recognition systems deployed on assistive VQA data.
+\keywords{Visual question answering \and Robustness evaluation \and VizWiz \and Image corruption \and Evaluation protocol}
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Real-world assistive VQA systems receive photographs captured by blind and low-vision users under uncontrolled conditions~\cite{Gurari2018CVPR,Bigham2010UIST}. On VizWiz-VQA, more than 92\% of test images carry at least one human-annotated quality flaw~\cite{Chiu2020CVPR}, so visual degradation is intrinsic rather than an artificial stress test.
+
+Prior visual-robustness benchmarks for VQA primarily apply synthetic corruptions to curated images and evaluate existing models~\cite{Ishmam2025WACV}. Related multimodal corruption suites likewise emphasize controlled perturbations of pretrained vision--language systems~\cite{Chen2023NeurIPS}. In computer vision more broadly, synthetic corruption scores often transfer only weakly to natural distribution shifts~\cite{Taori2020NeurIPS,Recht2019ICML}. VizWiz provides complementary \emph{native} flaw labels, but they are multi-label and correlated with answerability~\cite{Chiu2020CVPR}, so exclusive groupings used for reporting can confound named-flaw associations.
+
+We study dual-encoder classification VQA under a \emph{unified} training and fusion protocol, varying vision encoders while holding fusion fixed. Our contribution is an evaluation \emph{resource}: matched protocol + confounding-aware native analysis + practical takeaways. We do not propose a new architecture.
+
+\paragraph{Contributions.}
+(i)~A matched dual-encoder protocol on VizWiz covering four vision and five text encoder families.
+(ii)~Joint synthetic and native axes with answerable-only, one-vs-rest, and priority-sensitivity controls that clarify when synthetic--native disagreements are interpretable.
+(iii)~Architecture-dependent augmentation findings and practitioner guidance for assistive VQA evaluation.
+
+\section{Related work}
+\label{sec:related}
+
+Linguistic and answer-distribution robustness dominate classical VQA robustness work~\cite{Agrawal2018CVPR,Cadene2019NeurIPS,Li2021ICCV}. Visual corruption benchmarks~\cite{Hendrycks2019ICLR,Ishmam2025WACV,Chen2023NeurIPS} instead stress images; Ishmam et al.~\cite{Ishmam2025WACV} is the closest prior for VQA visual robustness, but evaluates off-the-shelf models mainly on VQAv2-style settings. We instead train dual-encoder models under matched hyperparameters on VizWiz and confront native flaw annotations with explicit confounding controls. Synthetic-versus-natural non-transfer arguments~\cite{Taori2020NeurIPS,Koh2021WILDS} motivate treating the two VizWiz axes as complementary rather than interchangeable rankings.
+
+\section{Evaluation protocol}
+\label{sec:protocol}
+
+\paragraph{Model family.}
+Given image--question $(I,Q)$, encoders $f_v$ and $f_t$ produce $z_v,z_t$; a shared MLP on $[z_v;z_t]$ predicts over a fixed 1003-way VizWiz answer vocabulary. Vision: VGG16~\cite{Simonyan2015VGG}, ResNet-50~\cite{He2016CVPR}, ViT-B/16~\cite{Dosovitskiy2021ICLR}, ConvNeXt-B~\cite{Liu2022CVPR}. Text (reference sweeps): LSTM~\cite{Hochreiter1997LSTM}, BERT~\cite{Devlin2019NAACL}, RoBERTa~\cite{Liu2019RoBERTa}, DistilBERT~\cite{Sanh2019DistilBERT}, DeBERTa-v3~\cite{He2023DeBERTaV3}. Fusion, optimization, and freeze-last-stage conventions are held fixed (30 epochs, batch 64, $\mathrm{LR}_{img}{=}5{\times}10^{-5}$, $\mathrm{LR}_{txt}{=}5{\times}10^{-4}$, weight decay 0.05; three seeds $\{42,123,456\}$).
+
+\paragraph{Axis A: synthetic corruptions.}
+At test time only, we apply blur, noise, brightness, JPEG, and occlusion at five ImageNet-C-calibrated severities~\cite{Hendrycks2019ICLR} on top of already-degraded VizWiz images. We report VQA accuracy and relative robustness $\mathrm{RR}={\mathrm{Acc}(c)}/{\mathrm{Acc}(\mathrm{ref})}$.
+
+\paragraph{Axis B: native quality associations.}
+Using official multi-label flaw annotations~\cite{Chiu2020CVPR}, we report (1)~exclusive priority groups (default order: blur, bright, dark, obstruction, framing, rotation, other), (2)~answerable-only accuracy, (3)~one-vs-rest multi-label deltas, and (4)~priority-order sensitivity. Exclusive results are treated as observational associations, not causal interventions.
+
+\paragraph{Axis C: training augmentations.}
+We compare common image augmentations (crop, rotation, sharpen, blur, autocontrast, CLAHE, CutMix~\cite{Yun2019CutMix}, Mixup~\cite{Zhang2018Mixup}) for VGG16+LSTM and ConvNeXt-B+DeBERTa on the same natively degraded test split ($>$90\% flawed).
+
+\section{Results}
+\label{sec:results}
+
+\paragraph{Reference accuracy.}
+Under the matched protocol, ConvNeXt-B+LSTM reaches $46.63{\pm}0.21\%$ and ConvNeXt-B+DeBERTa $47.44{\pm}0.27\%$ VQA accuracy; DistilBERT remains competitive among text encoders. Reference accuracy alone does not determine robustness rankings below.
+
+\begin{table}[t]
+\centering
+\caption{Relative robustness (RR) at severity~5. Higher retains more accuracy vs.\ reference.}
+\label{tab:rr}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccc}
+\toprule
+Corruption & VGG16 & ResNet50 & ViT-B & ConvNeXt-B \\
+\midrule
+Noise       & 0.989 & 0.885 & 1.000 & 1.010 \\
+Brightness  & 0.909 & 0.974 & 0.924 & 0.932 \\
+JPEG        & 0.914 & 1.006 & 0.958 & 0.974 \\
+Blur        & 1.028 & 1.044 & 1.033 & 1.032 \\
+Occlusion   & 0.987 & 1.050 & 1.021 & 1.010 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Synthetic robustness is degradation-specific.}
+Table~\ref{tab:rr} and Fig.~\ref{fig:rr} show no universal encoder ranking. Noise most separates models (ResNet50 drops sharply; ViT-B/ConvNeXt retain accuracy). Brightness/JPEG hurt VGG16 more. All encoders obtain $\mathrm{RR}{>}1$ under severe blur---explained next as an answerability artifact, not visual robustness.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\linewidth]{fig3a_synthetic_rr_heatmap.pdf}
+\caption{RR at severity~5 (rows: encoders; columns: corruptions).}
+\label{fig:rr}
+\end{figure}
+
+\paragraph{Native associations need confounding controls.}
+Exclusive priority slices (Fig.~\ref{fig:native}) suggest large rotation penalties and occasional framing/obstruction gains. Table~\ref{tab:ans} shows that answerable-only filtering flips ConvNeXt exclusive blur from $+0.69$ to $-2.68$\,pp vs.\ flaw-free, while ground-truth unanswerable rates are similar across groups ($\approx$23--29\%), so prevalence alone does not explain all gaps. Table~\ref{tab:ovr} shows exclusive rotation deltas ($-5.7$ to $-9.6$\,pp) shrink under one-vs-rest (roughly $-1.2$ to $+0.4$\,pp); priority-order changes likewise attenuate rotation. Exclusive headlines are therefore unstable reporting choices.
+
+\begin{table}[t]
+\centering
+\caption{Exclusive-group $\Delta$Acc (pp) vs.\ flaw-free for ConvNeXt-B: all vs.\ answerable-only.}
+\label{tab:ans}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrr}
+\toprule
+Group & $N$ & Unans.\% & $\Delta$ all & $\Delta$ ans. \\
+\midrule
+Blur & 4947 & 27.5 & $+0.69$ & $-2.68$ \\
+Bright & 398 & 25.1 & $-1.10$ & $-2.03$ \\
+Dark & 328 & 27.4 & $-0.63$ & $-4.57$ \\
+Obstruction & 172 & 26.7 & $+4.64$ & $+3.72$ \\
+Framing & 1340 & 26.0 & $+2.54$ & $+0.69$ \\
+Rotation & 165 & 23.0 & $-5.68$ & $-7.95$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Mean $\Delta$Acc (pp): exclusive priority vs.\ one-vs-rest.}
+\label{tab:ovr}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccc}
+\toprule
+Model & Blur excl. & Blur 1-vs-R & Rot.\ excl. & Rot.\ 1-vs-R \\
+\midrule
+VGG16 & $-0.41$ & $-0.41$ & $-6.75$ & $-0.47$ \\
+ResNet50 & $-0.99$ & $-0.99$ & $-9.59$ & $-1.17$ \\
+ViT-B & $-0.71$ & $-0.71$ & $-7.29$ & $-0.50$ \\
+ConvNeXt-B & $+0.69$ & $+0.69$ & $-5.68$ & $+0.36$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\linewidth]{fig3b_native_quality.pdf}
+\caption{Exclusive native-group accuracy (observational associations).}
+\label{fig:native}
+\end{figure}
+
+\paragraph{Synthetic blur gain is an unanswerable artifact.}
+Paired clean-vs-blur (severity~5) analysis shows overall Acc rises mainly because predictions shift to ``unanswerable'': e.g., ResNet50 predicted-unanswerable rate $44.4\%{\rightarrow}52.7\%$, Acc on GT-unanswerable $84.0\%{\rightarrow}88.8\%$, while answerable-only Acc changes only marginally ($31.8\%{\rightarrow}32.3\%$). Native exclusive blur associations are weak or negative after answerable-only filtering. Synthetic and native blur rankings are therefore not interchangeable~\cite{Taori2020NeurIPS}.
+
+\paragraph{Augmentations are architecture-dependent.}
+On the natively degraded test distribution, random crop helps VGG16+LSTM
+($+1.48\pm0.42$\,pp) but slightly hurts ConvNeXt+DeBERTa.
+Mixup harms both ($-4.80\pm0.34$ and $-2.75\pm0.16$\,pp); CutMix is also negative.
+Report these as overall changes on already-degraded VizWiz test data,
+not as clean-ImageNet robustness gains.
+
+\paragraph{Practical takeaways.}
+(1)~Do not rank encoders by reference Acc alone (noise sensitivity diverges).
+(2)~Match augmentations to capacity; avoid Mixup/CutMix for this VQA supervision.
+(3)~Report answerable-only Acc whenever blur yields $\mathrm{RR}{>}1$.
+(4)~Prefer one-vs-rest / answerable-only tables for named native flaws; treat exclusive groups as descriptive slices.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We provide a confounding-aware evaluation protocol for dual-encoder VizWiz VQA under synthetic and native degradations.
+Robustness is degradation-specific; native exclusive effects are fragile under multi-label and answerability controls;
+synthetic blur gains can be unanswerable artifacts; augmentations are not universally helpful.
+Limitations include the single-dataset scope, dual-encoder classification only, fixed text encoders in vision sweeps,
+residual confounding in exclusive groups, and no generative VLM baseline.
+Future work may port the controls to additional assistive datasets and broader multimodal architectures.
+
+\subsubsection*{Acknowledgements}
+Removed for anonymity.
+
+\FloatBarrier
+% ---- References ----
+\bibliographystyle{splncs04}
+\bibliography{main}
+
+% ---- Mandatory ICPRv self-review (exactly 2 pages; does not count toward 8) ----
+\clearpage
+\section*{Mandatory Paper Self-Review}
+\begingroup
+\small
+Answer all six questions anonymously. Questions 1--5 occupy this page; question~6 the next.
+
+\paragraph{1. What is the main scientific contribution of the paper?}
+A reusable, matched dual-encoder evaluation protocol for VizWiz-VQA that jointly analyzes synthetic ImageNet-C-style corruptions and native quality-flaw associations, with explicit confounding controls (answerable-only stratification, one-vs-rest multi-label evaluation, priority-order sensitivity) and practitioner takeaways. The work is positioned as an evaluation-methodology / resource contribution rather than a new VQA architecture.
+
+\paragraph{2. How does it differ from the closest prior work?}
+Closest prior: Ishmam et al., WACV 2025 visual robustness benchmark for VQA~\cite{Ishmam2025WACV}, which stresses primarily off-the-shelf models with synthetic corruptions (largely VQAv2-oriented). We instead train dual-encoder models under a fixed fusion/optimization recipe on VizWiz, add native VizWiz flaw analysis with answerability and multi-label controls, and show that synthetic blur $\mathrm{RR}{>}1$ can be an unanswerable-label artifact---clarifying when synthetic and native conclusions disagree.
+
+\paragraph{3. What evidence supports the principal claims?}
+Multi-seed reference and corruption tables (RR at severity~5 across five corruptions and four vision encoders); exclusive vs.\ answerable-only native deltas; exclusive vs.\ one-vs-rest comparisons; priority-sensitivity for rotation; paired clean-vs-blur prediction-rate analysis for the unanswerable artifact; augmentation $\Delta$Acc for two representative encoder configurations. All primary numbers are derived from completed experimental logs under the stated protocol.
+
+\paragraph{4. What are the main limitations of the work?}
+Single-dataset scope (VizWiz); dual-encoder classification only (no generative multimodal LLMs); vision-focused robustness sweeps hold the text encoder fixed; exclusive native groups remain observationally confounded even after reported controls; some trained weights from text/augmentation sweeps are not redistributed in the accompanying archive, though summary metrics are retained from run logs.
+
+\paragraph{5. Why is the new result important?}
+Assistive VQA evaluation needs protocols that prevent over-interpreting exclusive quality slices and synthetic blur gains. The controls and takeaways give pattern-recognition practitioners a concrete checklist for reporting robustness on natively degraded data and for choosing augmentations under matched encoder comparisons.
+\endgroup
+
+\clearpage
+\section*{Mandatory Paper Self-Review (continued)}
+\begingroup
+\small
+\paragraph{6. LLM-usage:}
+(i)~LLMs were used for literature search assistance, manuscript drafting/restructuring toward the ICPRv Short format, and editing of evaluation-protocol wording. LLMs were \emph{not} used as research objects, automatic evaluators of model outputs, or substitutes for running the reported experiments. Language-only polishing occurred in addition to substantive drafting.
+(ii)~Cursor agent assisted writing in Dec~2026; underlying model identity as exposed by the editor environment (Composer-family coding assistant). Exact provider model-size/version strings were not independently verified beyond the editor's disclosed assistant branding; access dates: 2026-12-02.
+(iii)~No fine-tuning, RAG over private corpora for scientific claims, agentic experiment execution that invents results, or post-training refinements of an LLM used as a VQA model.
+(iv)~Human author(s) validated all numerical tables against experimental logs (`results/` summaries and revision CSVs), and reviewed every scientific claim in the manuscript. All LLM-proposed wording that touched results was checked against source files; disagreements were resolved by preferring the logged numbers. Feedback was used to refine manuscript text only, not to retrain models.
+(v)~Code and result logs for the evaluation protocol will be shared anonymously upon acceptance (repository link withheld for double-blind review). LLM chat transcripts will not be released; prompts are not required to reproduce the empirical results.
+\endgroup
+
+\end{document}

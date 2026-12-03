@@ -1,0 +1,114 @@
+\section{Methodology}
+\label{sec:meth}
+
+% 3.1
+\subsection{Unified Dual-Encoder Evaluation Framework}
+\label{sec:unified}
+
+Different from previous VQA robustness studies that mainly focus on evaluating model-level robustness under predefined corruptions~\cite{Ishmam2025WACV}, we investigate how encoder choices influence robustness within a controlled dual-encoder VQA framework~\cite{Kolling2020IJCNN,Burns2019ICCV,Dou2022CVPR}. Given an image-question pair (I,Q), the model separately encodes visual and linguistic inputs and predicts an answer through a shared fusion module:
+
+% function: multimodel fusion
+\begin{equation}
+    \begin{gathered}
+        z_v=f_v(I;\theta_v), \qquad z_t=f_t(Q;\theta_t),\\
+        \hat{y}=g([z_v;z_t]).
+    \end{gathered}
+    \label{eq:vqa_framework}
+\end{equation}
+
+where $f_v$ and $f_t$ denote the visual and textual encoders, respectively, and $g(\cdot)$ represents the concatenation-based fusion and classification module.
+
+To enable a fair comparison, all evaluated models share the same fusion mechanism, optimization strategy, and training configuration. Therefore, the encoder selection serves as the primary varying factor, allowing robustness differences to be attributed to representation choices rather than changes in the overall architecture.
+
+The proposed framework evaluates robustness from three complementary perspectives: (1) synthetic corruption evaluation, which measures sensitivity to controlled visual degradations; (2) native quality evaluation, which analyzes naturally occurring image quality flaws annotated in VizWiz-VQA; and (3) augmentation evaluation, which examines whether training-time transformations provide consistent robustness benefits across architectures.
+
+% 3.2
+\subsection{Robustness Evaluation Protocol}
+\label{sec:robustness}
+
+To characterize robustness beyond standard clean-image accuracy, we evaluate models under two complementary degradation settings: controlled synthetic corruptions and naturally occurring image quality flaws.
+
+% 3.2.1
+\subsubsection{Synthetic Corruption Evaluation}
+\label{sec:synthetic}
+
+Following ImageNet-C~\cite{Hendrycks2019ICLR} and recent VQA robustness benchmarks~\cite{Ishmam2025WACV}, we introduce controlled visual corruptions during inference without additional retraining.
+
+Synthetic corruptions are applied to test images only, enabling evaluation of how different visual encoders respond to identical degradation patterns. We consider multiple corruption categories representing common image degradation factors, including blur, noise, brightness variation, compression artifacts, and occlusion.
+
+The performance change under corruption $c$ is measured as:
+
+\begin{equation}
+    \Delta \mathrm{Acc}_{m,c} = \mathrm{Acc}_m(\text{clean}) - \mathrm{Acc}_m(c) \label{eq:accuracy_drop}
+\end{equation}
+
+where $\mathrm{Acc}_m(\text{clean})$ and $\mathrm{Acc}_m(c)$ denote the accuracy of model $m$ under the reference and corrupted conditions, respectively.
+
+A larger positive $\Delta \mathrm{Acc}$ indicates stronger sensitivity to the corresponding degradation, whereas negative values indicate performance improvement under the corrupted condition.
+
+Because VizWiz test images already contain naturally occurring quality flaws, synthetic corruptions are applied on top of existing degradations. Therefore, $\Delta \mathrm{Acc}$ measures marginal sensitivity to an additional corruption rather than robustness measured from a pristine image distribution.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{fig2_corruption_examples.pdf}
+    \caption{Examples of synthetic visual corruptions applied to an original VizWiz test image at severity level 5: original image, blur, noise, brightness variation, JPEG compression, and occlusion. These controlled degradations are superimposed on the image's existing native quality flaws.}
+    \label{fig:corruption_examples}
+\end{figure}
+
+% 3.2.2
+\subsubsection{Native Quality Evaluation}
+\label{sec:native}
+
+Synthetic corruptions provide controlled and reproducible stress tests, but they do not by themselves establish how VQA models behave under naturally occurring quality flaws in real captured images. We therefore use the human-annotated quality flaws provided with VizWiz-VQA~\cite{Chiu2020CVPR} as a complementary observational axis. The annotations identify seven quality flaws, namely blur, bright, dark, obstruction, framing, rotation, and other.
+
+Because flaws are multi-label and can co-occur with answerability differences, exclusive grouping is not a counterfactual corruption of the same images. We report three complementary views:
+(i) mutually exclusive priority groups (for continuity with a simple slice table);
+(ii) one-vs-rest multi-label groups, where an image contributes to every flaw for which at least one worker voted;
+(iii) answerable-only accuracy using the official VizWiz \texttt{answerable} flag, together with the group-wise ground-truth unanswerable rate.
+Performance differences relative to the flaw-free subset are reported as associations:
+
+\begin{equation}
+    \Delta \mathrm{Acc}_{m,q} = \mathrm{Acc}_m(\text{flaw-free}) - \mathrm{Acc}_m(q)
+    \label{eq:native_eval}
+\end{equation}
+
+Here, $\text{flaw-free}$ denotes images with no worker votes on any of the seven flaws, and $q$ denotes a flaw slice under either exclusive or one-vs-rest assignment. We further assess sensitivity to the exclusive priority order by repeating the analysis under alternative orderings.
+
+% 3.3
+\subsection{Augmentation Evaluation}
+\label{sec:augmentation}
+
+Training-time augmentation is widely used to improve robustness by exposing models to diverse visual variations. However, its effectiveness depends on whether introduced transformations correspond to degradation patterns encountered during evaluation~\cite{Mintun2021NeurIPS}.
+
+We evaluate commonly used image-level augmentation strategies under the same training and evaluation protocol. Complementary to prior VQA-specific augmentation studies that focus on generating semantically consistent training samples~\cite{Tang2020ECCV,Chen2022ECCV}, we investigate commonly used image-level transformations and analyze whether their benefits are consistent across different encoder architectures.
+
+Because more than 90\% of VizWiz test images already contain at least one quality flaw, overall test accuracy under augmentation is already measured on a predominantly natively degraded distribution. Augmentation effectiveness is reported as the change against the non-augmented baseline:
+
+\begin{equation}
+    \Delta \mathrm{Acc}_{m,\text{aug}} = \mathrm{Acc}_{m,\text{aug}} - \mathrm{Acc}_{m,\text{base}}
+    \label{eq:aug_eval}
+\end{equation}
+
+% 3.4
+\subsection{Evaluation Metrics}
+\label{sec:eval}
+
+We use the official VQA accuracy metric~\cite{Antol2015VQA,Goyal2017CVPR}, adopted by VizWiz-VQA~\cite{Gurari2018CVPR}, as the primary performance measure. Following the standard VQA evaluation protocol, the accuracy for each question is computed as:
+
+\begin{equation}
+    \mathrm{Acc}_i=\min\left(\frac{n_i}{3},1\right)
+    \label{eq:vqa_acc}
+\end{equation}
+
+where $n_i$ denotes the number of human annotators that provided the predicted answer for question $i$. The final VQA accuracy is obtained by averaging $\mathrm{Acc}_i$ over all questions.
+
+To compare robustness across models with different baseline performance levels, we additionally report relative robustness:
+
+\begin{equation}
+    \mathrm{RR}_{m,c}=\frac{\mathrm{Acc}_m(c)}{\mathrm{Acc}_m(\text{clean})}
+    \label{eq:rr}
+\end{equation}
+
+where $\mathrm{Acc}_m(\text{clean})$ denotes the accuracy without additional synthetic corruption. Values closer to 1 indicate stronger retention of performance under degradation, whereas values greater than 1 indicate that the corrupted condition yields higher accuracy than the reference condition and should therefore not be interpreted as conventional robustness gains.
+
+Robustness comparisons therefore consider relative performance retention in addition to absolute accuracy.

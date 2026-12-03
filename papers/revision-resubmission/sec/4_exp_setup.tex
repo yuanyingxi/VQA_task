@@ -1,0 +1,143 @@
+\section{Experimental Setup}
+\label{sec:exp}
+
+\begingroup
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6\baselineskip plus 2pt}
+
+\textbf{Computation Details.}
+All models were trained on NVIDIA V100 32 GB GPUs. The vision encoders and Transformer-based text encoders were initialized from their public pre-trained checkpoints (torchvision / HuggingFace Transformers) and all models followed the same optimization and training protocol.
+
+% Table 1
+\begin{table}[t]
+    \centering
+    \caption{
+        Statistics of the VizWiz-VQA test split used in our experiments. Quality-flaw annotations are multi-label, so percentages do not sum to 100\%.
+    }
+
+    \label{tab:dataset}
+
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{@{}p{0.62\linewidth}c@{}}
+        \toprule
+        \textbf{Property}
+         & \textbf{Value}               \\
+        \midrule
+
+        \textbf{Dataset overview}
+         &                              \\
+
+        Test images
+         & 7,993                        \\
+
+        Question--answer pairs
+         & 7,993                        \\
+
+        Answers per question
+         & 10                           \\
+
+        Images with any quality flaw
+         & 92.26\%                      \\
+
+        \midrule
+
+        \textbf{Native quality flaws}
+         & \textbf{(\% test)} \\
+
+        Framing
+         & 75.1\%                       \\
+
+        Blur
+         & 61.9\%                       \\
+
+        Rotation
+         & 30.0\%                       \\
+
+        Bright
+         & 19.0\%                       \\
+
+        Dark
+         & 19.2\%                       \\
+
+        Obstruction
+         & 13.3\%                       \\
+
+        Other
+         & 8.3\%                        \\
+
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\textbf{Datasets.}
+We evaluate on the test split of VizWiz-VQA~\cite{Gurari2018CVPR}, a VQA dataset collected from blind users under unconstrained, real-world conditions; its key statistics and native image-quality flaws are summarized in Table~\ref{tab:dataset}. A distinctive property is that most test images contain at least one quality flaw, which directly motivates our two robustness axes. For synthetic robustness, we degrade every test image with 5 corruption types across 5 severity levels. For native analysis, we use VizWiz per-image flaw annotations~\cite{Chiu2020CVPR} under both mutually exclusive priority assignment (default order: blur, bright, dark, obstruction, framing, rotation, other) and one-vs-rest multi-label assignment. Exclusive group sizes therefore differ from the per-flaw prevalence in Table~\ref{tab:dataset}. We also report answerable-only accuracy and group-wise ground-truth unanswerable rates to address answerability confounding.
+
+
+\textbf{Models.}
+We evaluate nine dual-encoder VQA configurations covering four vision encoder families and five text encoder families under a fixed fusion protocol. The four vision encoders span three inductive-bias families: the CNNs VGG16~\cite{Simonyan2015VGG} and ResNet-50~\cite{He2016CVPR}, the vision transformer ViT-B/16~\cite{Dosovitskiy2021ICLR}, and the modern convnet ConvNeXt-B~\cite{Liu2022CVPR}. The five text encoders consist of the LSTM~\cite{Hochreiter1997LSTM} and four Transformers, namely BERT~\cite{Devlin2019NAACL}, RoBERTa~\cite{Liu2019RoBERTa}, DistilBERT~\cite{Sanh2019DistilBERT}, and DeBERTa-v3~\cite{He2023DeBERTaV3}. All encoders are initialized from public pre-trained weights and fine-tuned except the LSTM~\cite{Hochreiter1997LSTM} which is trained from scratch. Each pair is fused by concatenation followed by a shared MLP head that predicts over a fixed 1003-answer vocabulary. This design enables systematic analysis of encoder-dependent robustness under a common evaluation protocol.
+
+\textbf{Evaluation Settings.}
+We report the official VizWiz-VQA accuracy~\cite{Gurari2018CVPR} as the primary metric, together with the Robustness Ratio (RR) as a complementary measure. Models are assessed along two robustness axes: synthetic corruptions applied at test time following ImageNet-C severity levels~\cite{Hendrycks2019ICLR}, and native quality groups (the seven flaw types plus a flaw-free reference) derived from VizWiz's per-image flaw annotations~\cite{Chiu2020CVPR}. We additionally compare eight image-level augmentation strategies during training to examine whether their robustness effects remain consistent across encoder architectures.
+
+\endgroup
+
+
+% table 2
+\begin{table}[t]
+    \centering
+    \caption{
+        VQA accuracy under the reference condition for the evaluated encoder configurations. Vision-encoder comparisons fix the text encoder to LSTM, while text-encoder comparisons fix the vision encoder to VGG16.}
+    \label{tab:reference_accuracy}
+    \begin{tabular}{l c}
+        \toprule
+        \textbf{Vision Encoder}
+         & \textbf{VQA Acc. (\%)}  \\
+        \midrule
+
+        VGG16 + LSTM
+         & $44.77\pm0.29$          \\
+
+        ResNet50 + LSTM
+         & $45.04\pm0.71$          \\
+
+        ViT-B + LSTM
+         & $46.34\pm0.25$          \\
+
+        ConvNeXt-B + LSTM
+         & $\mathbf{46.63\pm0.21}$ \\
+
+        \midrule
+
+        \textbf{Text Encoder}
+         & \textbf{VQA Acc. (\%)}  \\
+
+        \midrule
+
+        LSTM + VGG16
+         & $44.77\pm0.29$          \\
+
+        BERT + VGG16
+         & $44.79\pm0.13$          \\
+
+        DistilBERT + VGG16
+         & $45.28\pm0.16$          \\
+
+        RoBERTa + VGG16
+         & $44.76\pm0.02$          \\
+
+        DeBERTa-v3 + VGG16
+         & $\mathbf{45.58\pm0.24}$ \\
+
+        \midrule
+
+        \textbf{Additional combination}
+         & \textbf{VQA Acc. (\%)}  \\
+
+        \midrule
+
+        ConvNeXt-B + DeBERTa-v3
+         & $\mathbf{47.44\pm0.27}$ \\
+
+        \bottomrule
+    \end{tabular}
+\end{table}

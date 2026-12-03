@@ -1,0 +1,8 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+This work presents a controlled evaluation of visual robustness in dual-encoder VQA under synthetic corruptions and native VizWiz quality-flaw slices. By fixing fusion and training while varying visual encoders, degradation conditions, and training-time augmentations, we characterize representation-dependent behavior on assistive, natively degraded data.
+
+Three findings emerge. First, synthetic robustness is degradation-specific and cannot be inferred from reference accuracy alone. Second, native quality results should be interpreted as observational associations: exclusive priority grouping, answerability, and co-occurring flaws all affect the measured deltas. After answerable-only and one-vs-rest controls, several exclusive-group effects shrink or change sign, and the apparent gain under severe synthetic blur is largely explained by increased ``unanswerable'' predictions on already-unanswerable questions. Third, augmentation effectiveness depends on encoder capacity and transformation type; Mixup and CutMix consistently hurt performance on this VQA setting.
+
+These results support degradation-aware evaluation for dual-encoder VizWiz systems and caution against treating synthetic corruption rankings as interchangeable with native quality-flaw slices. Limitations include a single dataset, a dual-encoder classification scope, text encoders held fixed in vision-focused robustness sweeps, and exclusive native groups that remain confounded even after the reported controls. Future work may extend the protocol to additional assistive datasets, broader multimodal architectures, and robustness-aware training that explicitly accounts for answerability.

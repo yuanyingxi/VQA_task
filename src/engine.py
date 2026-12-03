@@ -22,21 +22,23 @@ def train_one_epoch(
     logger: logging.Logger,
     scheduler: Optional[torch.optim.lr_scheduler._LRScheduler] = None,
     batch_aug_fn: callable = None,
+    grad_clip: Optional[float] = None,
 ) -> Dict[str, float]:
     """
     Run one training epoch.
 
     Args:
-        model:     The VQA model.
-        loader:    Training DataLoader.
-        criterion: Loss function (e.g. CrossEntropyLoss).
-        optimizer: Optimizer.
-        device:    torch.device.
-        epoch:     Current epoch number (for logging).
-        logger:    Logger instance.
-        scheduler: Optional LR scheduler (stepped per batch or per epoch).
-        batch_aug_fn:  Optional batch-level aug callable (v2.MixUp / v2.CutMix):
-                       fn(images, targets) -> (mixed_images, soft_labels).
+        model:        The VQA model.
+        loader:       Training DataLoader.
+        criterion:    Loss function (e.g. CrossEntropyLoss).
+        optimizer:    Optimizer.
+        device:       torch.device.
+        epoch:        Current epoch number (for logging).
+        logger:       Logger instance.
+        scheduler:    Optional LR scheduler (stepped per batch or per epoch).
+        batch_aug_fn: Optional batch-level aug callable (v2.MixUp / v2.CutMix):
+                      fn(images, targets) -> (mixed_images, soft_labels).
+        grad_clip:    Optional max gradient norm for clipping (None = no clip).
 
     Returns:
         dict with keys "loss" and "acc" (average over epoch).
@@ -62,6 +64,8 @@ def train_one_epoch(
 
         optimizer.zero_grad()
         loss.backward()
+        if grad_clip is not None:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
         optimizer.step()
 
         # Step LR scheduler per batch (supports batch-level warmup + cosine)
@@ -85,12 +89,13 @@ def train_one_epoch(
         # Per-batch W&B logging (no-op if W&B not active)
         global_step = (epoch - 1) * len(loader) + batch_idx
         log_wandb({
+            "batch_step": global_step,
             "train/batch_loss": loss_meter.val,
             "train/batch_acc": acc,
             "train/running_loss": loss_meter.avg,
             "train/running_acc": acc_meter.avg,
             "lr": optimizer.param_groups[0]["lr"],
-        }, step=global_step)
+        })
 
     elapsed = time.time() - start
     logger.info(

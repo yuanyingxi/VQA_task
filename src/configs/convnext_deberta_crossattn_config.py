@@ -1,5 +1,5 @@
-﻿"""
-ConvNeXt-Base + DEBERTA + Cross-Attention configuration for VizWiz-VQA.
+"""
+ConvNeXt-Base + DEBERTA + Cross-Attention (MCAN-ed) configuration for VizWiz-VQA.
 """
 import os
 from pathlib import Path
@@ -25,13 +25,13 @@ IMG_ENCODER    = "convnext_base"        # visual backbone
 IMG_FEAT_DIM   = 1024                   # ConvNeXt-B visual channel dim
 TEXT_ENCODER = "microsoft/deberta-v3-base"
 TEXT_FEAT_DIM  = 768                    # DeBERTa hidden dim
-DROPOUT        = 0.5    
+DROPOUT        = 0.5
 
-# Cross-Attention Fusion
+# Cross-Attention Fusion (MCAN-ed)
 D_MODEL             = 512                    # common projection dim
 NHEAD               = 8                      # multi-head attention heads
 D_FFN               = 2048                   # FFN hidden dim
-NUM_LAYERS          = 3                      # stacked cross-attn + self-attn layers
+NUM_LAYERS          = 3                      # stacked encoder/decoder layers
 MLP_HIDDEN          = 1024                   # classifier MLP hidden size
 CROSS_ATTN_DROPOUT  = 0.1                    # dropout for attn
 
@@ -42,11 +42,18 @@ SEED           = 42
 BATCH_SIZE     = 64
 LR_IMAGE  = 5e-5                 # ConvNeXt-B
 LR_TEXT  = 5e-4                 # DeBERTa
-LR_FUSION    = 5e-4                 # fusion head (random init, needs higher LR)
-WEIGHT_DECAY   = 0.05               
+LR_FUSION    = 1e-4                 # fusion head (random init, large param count)
+                                      # lowered from 5e-4 for training stability
+WEIGHT_DECAY   = 0.05
 WEIGHT_DECAY_FUSION = 0.01          # fusion head (random init, needs lower WD)
 EPOCHS         = 30
 NUM_WORKERS    = 4
+
+# Gradient clipping (critical for transformer training stability)
+GRAD_CLIP      = 1.0
+
+# Warmup epochs (longer warmup for large random-init fusion params)
+WARMUP_EPOCHS  = 5
 
 # ---------------------------------------------------------------------------
 # ConvNeXt-B Fine-tune Control

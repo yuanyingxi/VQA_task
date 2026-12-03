@@ -1,0 +1,29 @@
+\section{Introduction}
+\label{sec:intro}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{fig1.pdf}
+    \caption{
+        Overview of the unified dual-encoder evaluation protocol. A visual encoder and a text encoder extract image and question representations, which are fused by a shared MLP classification head. Models are assessed along three complementary axes: synthetic corruptions, native VizWiz quality-flaw associations (with answerability and multi-label controls), and training-time augmentations.}
+    \label{fig:framework}
+\end{figure*}
+
+Visual Question Answering (VQA) has become an important benchmark for multimodal reasoning, with applications including assistive systems for blind and low-vision users. However, conventional VQA evaluation often relies on curated images captured under relatively favorable conditions. This assumption is problematic in assistive settings, where users capture photographs themselves under uncontrolled conditions that frequently introduce blur, poor illumination, occlusion, or geometric distortion. VizWiz-VQA concretely illustrates this gap. More than 92\% of its test images contain at least one human-annotated quality flaw, making visual degradation an inherent characteristic of the data rather than an artificial stress condition~\cite{Chiu2020CVPR}.
+
+Visual robustness in VQA has received increasing attention. Prior studies have explored robustness through adversarially collected questions and synthetic visual corruptions. Ishmam et al.~\cite{Ishmam2025WACV} evaluate VQA models under a broad range of synthetic visual corruptions and show that model scale does not necessarily translate into greater robustness. However, several aspects remain insufficiently characterized for dual-encoder systems trained under a shared protocol. First, off-the-shelf evaluations make it difficult to isolate encoder choice under matched fusion and optimization. Second, synthetic corruption benchmarks do not establish whether their conclusions align with naturally occurring quality flaws in captured images. Third, common data-augmentation practices are rarely compared across architectures under the same VQA setting. These gaps motivate the following questions. How does visual degradation affect dual-encoder VQA systems across visual encoder families? Do synthetic corruption patterns associate with native quality-flaw slices on VizWiz? Do standard image augmentations provide consistent benefits across architectures?
+
+We investigate these questions through a controlled empirical study on VizWiz-VQA. Our models cover four vision and five text encoder families under a unified training and fusion configuration, with the text encoder held fixed during vision-focused robustness experiments. We evaluate ImageNet-C-calibrated synthetic corruptions and human-annotated native quality flaws, and we additionally compare common image augmentations on representative architectures. Critically, native flaw labels are multi-label and correlated with answerability~\cite{Chiu2020CVPR}. We therefore complement exclusive priority grouping with answerable-only evaluation, one-vs-rest multi-label analysis, and priority-order sensitivity checks, and we phrase native results as associations rather than counterfactual degradation effects.
+
+Our study makes three contributions:
+
+\begin{itemize}
+    \item We establish a controlled evaluation protocol for comparing dual-encoder VQA robustness across encoder architectures under matched fusion and training settings on VizWiz-VQA.
+
+    \item We jointly analyze synthetic corruptions and native quality-flaw slices, and we add confounding-aware controls that clarify when synthetic-versus-native disagreements are interpretable.
+
+    \item We assess common data-augmentation practices across representative architectures and distill practical takeaways for encoder selection and augmentation choices on natively degraded assistive VQA data.
+\end{itemize}
+
+\paragraph{Scope.}
+All conclusions are scoped to dual-encoder classification models trained and evaluated on VizWiz-VQA. We do not claim generality to generative multimodal models or to datasets without native quality annotations.

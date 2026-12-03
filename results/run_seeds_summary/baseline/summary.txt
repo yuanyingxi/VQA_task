@@ -1,0 +1,100 @@
+======================================================================
+METRICS LEGEND (for this summary file)
+----------------------------------------------------------------------
+VQA        : VizWiz VQA Accuracy (official metric; higher = better)
+SBERT      : mean cosine similarity of predicted vs. ground-truth answers
+             over top-3 GT answers (custom auxiliary metric, NOT official)
++=std      : standard deviation across the 3 random seeds (42,123,456)
+per-seed VQA: individual VQA Accuracy for each seed (42 / 123 / 456)
+PAIRED vs baseline: paired Student's t-test of THIS model vs the fixed
+             baseline (vgg_lstm_concat) over the 3 shared seeds.
+               ΔVQA    = mean per-seed difference (this - baseline), fraction
+               sd(diff)= sample std of the per-seed differences (ddof=1)
+               t       = paired t statistic
+               p       = two-sided p-value (p<0.05 => significant)
+Baseline    : vgg_lstm_concat, VQA=0.4478 (single-model reference run)
+======================================================================
+
+======================================================================
+RUN 20260717_130006  (augmentation=baseline)  seeds=[42, 123, 456]
+======================================================================
+PER-MODEL (test split):
+  vgg_lstm_concat                   VQA=0.4478+=0.0024  SBERT=0.6235+=0.0016
+    per-seed VQA: 42=0.4481, 123=0.4448, 456=0.4506
+
+
+======================================================================
+RUN 20260717_163441  (augmentation=baseline)  seeds=[42, 123, 456]
+======================================================================
+PER-MODEL (test split):
+  res50_lstm_concat                 VQA=0.4500+=0.0058  SBERT=0.6221+=0.0039
+    per-seed VQA: 42=0.4487, 123=0.4577, 456=0.4436
+  PAIRED vs baseline:
+    res50_lstm_concat - vgg_lstm_concat (n=3): ΔVQA=+0.0022  sd(diff)=0.0100  t=0.374  p=0.7445
+
+
+======================================================================
+RUN 20260718_192943  (augmentation=baseline)  seeds=[42, 123, 456]
+======================================================================
+PER-MODEL (test split):
+  vit_lstm_concat                   VQA=0.4640+=0.0028  SBERT=0.6265+=0.0019
+    per-seed VQA: 42=0.4679, 123=0.4625, 456=0.4616
+  PAIRED vs baseline:
+    vit_lstm_concat - vgg_lstm_concat (n=3): ΔVQA=+0.0162  sd(diff)=0.0046  t=6.093  p=0.0259
+
+
+======================================================================
+RUN 20260719_173619  (augmentation=baseline)  seeds=[42, 123, 456]
+======================================================================
+PER-MODEL (test split):
+  convnext_lstm_concat              VQA=0.4641+=0.0047  SBERT=0.6289+=0.0032
+    per-seed VQA: 42=0.4575, 123=0.4668, 456=0.4681
+  PAIRED vs baseline:
+    convnext_lstm_concat - vgg_lstm_concat (n=3): ΔVQA=+0.0163  sd(diff)=0.0064  t=4.422  p=0.0475
+
+
+======================================================================
+RUN 20260720_003431  (augmentation=baseline)  seeds=[42, 123, 456]
+======================================================================
+PER-MODEL (test split):
+  vgg_bert_concat                   VQA=0.4479+=0.0011  SBERT=0.6203+=0.0006
+    per-seed VQA: 42=0.4464, 123=0.4484, 456=0.4490
+  PAIRED vs baseline:
+    vgg_bert_concat - vgg_lstm_concat (n=3): ΔVQA=+0.0001  sd(diff)=0.0030  t=0.057  p=0.9596
+
+
+======================================================================
+RUN 20260720_172253  (augmentation=baseline)  seeds=[42, 123, 456]
+======================================================================
+PER-MODEL (test split):
+  vgg_roberta_concat                VQA=0.4476+=0.0002  SBERT=0.6212+=0.0003
+    per-seed VQA: 42=0.4473, 123=0.4477, 456=0.4478
+  PAIRED vs baseline:
+    vgg_roberta_concat - vgg_lstm_concat (n=3): ΔVQA=-0.0002  sd(diff)=0.0029  t=-0.140  p=0.9017
+
+======================================================================
+RUN 20260722_034028  (augmentation=baseline)  seeds=[42, 123, 456]
+======================================================================
+PER-MODEL (test split):
+  vgg_distilbert_concat             VQA=0.4528±0.0013  SBERT=0.6243±0.0018
+    per-seed VQA: 42=0.4547, 123=0.4518, 456=0.4520
+  PAIRED vs baseline:
+    vgg_distilbert_concat - vgg_lstm_concat (n=3): ΔVQA=+0.0050  sd(diff)=0.0031  t=2.773  p=0.1092
+
+======================================================================
+RUN 20260725_141605  (augmentation=baseline)  seeds=[42, 123, 456]
+======================================================================
+PER-MODEL (test split):
+  vgg_deberta_concat                VQA=0.4558±0.0020  SBERT=0.6275±0.0015
+    per-seed VQA: 42=0.4534, 123=0.4582, 456=0.4559
+  PAIRED vs baseline:
+    vgg_deberta_concat - vgg_lstm_concat (n=3): ΔVQA=+0.0080  sd(diff)=0.0047  t=2.958  p=0.0978
+
+======================================================================
+RUN 20260726_212858  (augmentation=baseline)  seeds=[42, 123, 456]
+======================================================================
+PER-MODEL (test split):
+  convnext_deberta_concat           VQA=0.4744±0.0022  SBERT=0.6400±0.0016
+    per-seed VQA: 42=0.4770, 123=0.4717, 456=0.4746
+  PAIRED vs baseline:
+    convnext_deberta_concat - vgg_lstm_concat (n=3): ΔVQA=+0.0266  sd(diff)=0.0025  t=18.775  p=0.0028

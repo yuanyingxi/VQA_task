@@ -1,0 +1,12 @@
+---
+description: Load VQA_task project index at the start of every conversation
+alwaysApply: true
+---
+
+# VQA_task session bootstrap
+
+Before non-trivial work in this repo, read the project skill:
+
+`.cursor/skills/vqa-task/SKILL.md`
+
+Use it as the project overview/index. Open `.cursor/skills/vqa-task/reference.md` only when you need model tables, freeze details, or full command recipes. Keep following root `AGENTS.md` for environment and operational red lines.

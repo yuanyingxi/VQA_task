@@ -1,0 +1,54 @@
+\clearpage
+\section*{Appendix}
+\label{sec:appendix}
+
+\subsection*{A. Bootstrap confidence intervals for exclusive native groups}
+Table~\ref{tab:bootstrap_ci} reports 95\% bootstrap CIs (1000 resamples) on seed-42 exclusive-group accuracy for all images and for answerable-only questions. Small groups such as rotation and obstruction have wide intervals, reinforcing that exclusive-group deltas should be interpreted cautiously.
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Bootstrap 95\% CIs for exclusive native-group VQA accuracy (seed 42).}
+\label{tab:bootstrap_ci}
+\begin{tabular}{l l c c c c}
+\toprule
+Model & Group & $N$ & Mean (all) & 95\% CI (all) & Mean (ans.) \\
+\midrule
+VGG16 & clean & 619 & 43.7 & [39.9, 47.3] & 33.4 \\
+VGG16 & blur & 4947 & 44.4 & [43.2, 45.7] & 29.3 \\
+VGG16 & rotated & 165 & 40.6 & [33.5, 47.9] & 26.5 \\
+ResNet50 & clean & 619 & 46.2 & [42.5, 50.0] & 34.1 \\
+ResNet50 & rotated & 165 & 37.2 & [30.3, 44.0] & 21.5 \\
+ViT-B & clean & 619 & 47.8 & [44.1, 51.5] & 35.4 \\
+ViT-B & rotated & 165 & 39.0 & [32.1, 45.7] & 24.4 \\
+ConvNeXt-B & clean & 619 & 44.9 & [41.3, 48.4] & 33.9 \\
+ConvNeXt-B & rotated & 165 & 40.0 & [33.3, 47.3] & 27.3 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection*{B. Priority-order sensitivity for rotation}
+Table~\ref{tab:priority_sens} shows exclusive-group rotation $\Delta$Acc under four priority orders. Rotation-first and severity-first assignments substantially attenuate the exclusive rotation gap, confirming that the default ordering concentrates a small, difficult residual set into the rotation bucket.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Exclusive rotation $\Delta$Acc (pp) vs.\ flaw-free under alternative priority orders.}
+\label{tab:priority_sens}
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{l c c c c}
+\toprule
+Model & Default & Rot.-first & Framing-first & Severity-first \\
+\midrule
+VGG16 & $-6.75$ & $-0.47$ & $-6.75$ & $-0.92$ \\
+ResNet50 & $-9.59$ & $-1.17$ & $-9.59$ & $-1.61$ \\
+ViT-B & $-7.29$ & $-0.50$ & $-7.29$ & $-0.96$ \\
+ConvNeXt-B & $-5.68$ & $+0.36$ & $-5.68$ & $-0.05$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection*{C. Synthetic blur and unanswerable predictions}
+Across four vision encoders (seed 123), clean vs.\ synthetic blur severity 5 consistently raises overall Acc while also raising the predicted-unanswerable rate (e.g., ResNet50 $44.4\%\rightarrow52.7\%$, ViT-B $45.3\%\rightarrow54.0\%$). Answerable-only Acc changes only marginally, whereas Acc on GT-unanswerable questions increases. The overall $\mathrm{RR}{>}1$ pattern is therefore concentrated on the unanswerable subset rather than improved recognition of answerable questions.

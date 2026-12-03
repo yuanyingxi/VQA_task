@@ -1,0 +1,476 @@
+{
+  "20260717_130006": {
+    "run_id": "20260717_130006",
+    "models": [
+      "vgg_lstm_concat"
+    ],
+    "seeds": [
+      42,
+      123,
+      456
+    ],
+    "augmentation": null,
+    "per_model": {
+      "vgg_lstm_concat": {
+        "seeds": [
+          42,
+          123,
+          456
+        ],
+        "test_vqa_mean": 0.4478333333333333,
+        "test_vqa_std": 0.0023753362335093274,
+        "test_sbert_mean": 0.6234666666666667,
+        "test_sbert_std": 0.0015542057635832684,
+        "per_seed": {
+          "42": [
+            0.5088,
+            0.4481,
+            0.6236
+          ],
+          "123": [
+            0.5034,
+            0.4448,
+            0.6215
+          ],
+          "456": [
+            0.5001,
+            0.4506,
+            0.6253
+          ]
+        }
+      }
+    },
+    "paired_comparisons": [],
+    "backfilled": true,
+    "note": "Backfilled from existing run log; no training re-executed."
+  },
+  "20260717_163441": {
+    "run_id": "20260717_163441",
+    "models": [
+      "res50_lstm_concat"
+    ],
+    "seeds": [
+      42,
+      123,
+      456
+    ],
+    "augmentation": null,
+    "per_model": {
+      "res50_lstm_concat": {
+        "seeds": [
+          42,
+          123,
+          456
+        ],
+        "test_vqa_mean": 0.449986111111112,
+        "test_vqa_std": 0.005820057644702037,
+        "test_sbert_mean": 0.6221029531526535,
+        "test_sbert_std": 0.0039089866831012125,
+        "per_seed": {
+          "42": [
+            0.4487083333333344,
+            0.6217547102079262,
+            0.5116153430578065
+          ],
+          "123": [
+            0.4576666666666675,
+            0.6270550773951691,
+            0.5196418924133668
+          ],
+          "456": [
+            0.44358333333333405,
+            0.6174990718548652,
+            0.512155591572123
+          ]
+        }
+      }
+    },
+    "paired_comparisons": []
+  },
+  "20260718_192943": {
+    "run_id": "20260718_192943",
+    "models": [
+      "vit_lstm_concat"
+    ],
+    "seeds": [
+      42,
+      123,
+      456
+    ],
+    "augmentation": null,
+    "per_model": {
+      "vit_lstm_concat": {
+        "seeds": [
+          42,
+          123,
+          456
+        ],
+        "test_vqa_mean": 0.46400000000000113,
+        "test_vqa_std": 0.002794670854534566,
+        "test_sbert_mean": 0.6264913474339215,
+        "test_sbert_std": 0.0019270407562912834,
+        "per_seed": {
+          "42": [
+            0.4679166666666677,
+            0.629172828197712,
+            0.5280543335648686
+          ],
+          "123": [
+            0.4625000000000013,
+            0.6247293294717092,
+            0.5254302693524733
+          ],
+          "456": [
+            0.46158333333333434,
+            0.6255718846323435,
+            0.5242725939646521
+          ]
+        }
+      }
+    },
+    "paired_comparisons": []
+  },
+  "20260719_173619": {
+    "run_id": "20260719_173619",
+    "models": [
+      "convnext_lstm_concat"
+    ],
+    "seeds": [
+      42,
+      123,
+      456
+    ],
+    "augmentation": null,
+    "per_model": {
+      "convnext_lstm_concat": {
+        "seeds": [
+          42,
+          123,
+          456
+        ],
+        "test_vqa_mean": 0.46409722222222266,
+        "test_vqa_std": 0.004725856444688091,
+        "test_sbert_mean": 0.6288998890414368,
+        "test_sbert_std": 0.0032163417113787274,
+        "per_seed": {
+          "42": [
+            0.45745833333333413,
+            0.6243513975122478,
+            0.5180211468704172
+          ],
+          "123": [
+            0.4667500000000004,
+            0.6312005850083661,
+            0.519487535694991
+          ],
+          "456": [
+            0.46808333333333346,
+            0.6311476846036966,
+            0.5275140850505516
+          ]
+        }
+      }
+    },
+    "paired_comparisons": []
+  },
+  "20260720_003431": {
+    "run_id": "20260720_003431",
+    "models": [
+      "vgg_bert_concat"
+    ],
+    "seeds": [
+      42,
+      123,
+      456
+    ],
+    "augmentation": null,
+    "per_model": {
+      "vgg_bert_concat": {
+        "seeds": [
+          42,
+          123,
+          456
+        ],
+        "test_vqa_mean": 0.44793055555555644,
+        "test_vqa_std": 0.0011004698771965922,
+        "test_sbert_mean": 0.6202781534444075,
+        "test_sbert_std": 0.0005776840995753586,
+        "per_seed": {
+          "42": [
+            0.4464166666666676,
+            0.6210169444417115,
+            0.5109207378251136
+          ],
+          "123": [
+            0.44837500000000097,
+            0.6196067326569464,
+            0.5127730184456274
+          ],
+          "456": [
+            0.4490000000000007,
+            0.6202107832345646,
+            0.5170178282009723
+          ]
+        }
+      }
+    },
+    "paired_comparisons": [],
+    "paired_vs_baseline": {
+      "vgg_bert_concat": {
+        "note": "paired vs baseline",
+        "shared_seeds": [
+          42,
+          123,
+          456
+        ],
+        "baseline": "vgg_lstm_concat",
+        "delta_vqa_mean": 0.0001,
+        "delta_vqa_std": 0.003,
+        "t_stat": 0.057,
+        "p_value": 0.9596,
+        "df": 2,
+        "better": "vgg_bert_concat"
+      }
+    }
+  },
+  "20260720_172253": {
+    "run_id": "20260720_172253",
+    "models": [
+      "vgg_roberta_concat"
+    ],
+    "seeds": [
+      42,
+      123,
+      456
+    ],
+    "augmentation": null,
+    "baseline_model": "vgg_lstm_concat",
+    "per_model": {
+      "vgg_roberta_concat": {
+        "seeds": [
+          42,
+          123,
+          456
+        ],
+        "test_vqa_mean": 0.44759722222222315,
+        "test_vqa_std": 0.0001873713550449333,
+        "test_sbert_mean": 0.6211838053734197,
+        "test_sbert_std": 0.00030883021199391196,
+        "per_seed": {
+          "42": [
+            0.4473333333333342,
+            0.620747127087554,
+            0.5079107818167782
+          ],
+          "123": [
+            0.4477083333333341,
+            0.621395201480249,
+            0.5052867176043838
+          ],
+          "456": [
+            0.4477500000000011,
+            0.6214090875524562,
+            0.4950991741915563
+          ]
+        }
+      }
+    },
+    "paired_vs_baseline": {
+      "vgg_roberta_concat": {
+        "note": "paired vs baseline",
+        "shared_seeds": [
+          42,
+          123,
+          456
+        ],
+        "baseline": "vgg_lstm_concat",
+        "delta_vqa_mean": -0.0002,
+        "delta_vqa_std": 0.0029,
+        "t_stat": -0.14,
+        "p_value": 0.9017,
+        "df": 2,
+        "better": "vgg_lstm_concat"
+      }
+    }
+  },
+  "20260722_034028": {
+    "run_id": "20260722_034028",
+    "models": [
+      "vgg_distilbert_concat"
+    ],
+    "seeds": [
+      42,
+      123,
+      456
+    ],
+    "augmentation": null,
+    "baseline_model": "vgg_lstm_concat",
+    "per_model": {
+      "vgg_distilbert_concat": {
+        "seeds": [
+          42,
+          123,
+          456
+        ],
+        "test_vqa_mean": 0.45283333333333403,
+        "test_vqa_std": 0.0013285504492852149,
+        "test_sbert_mean": 0.6243020249009908,
+        "test_sbert_std": 0.0017873294843495891,
+        "per_seed": {
+          "42": [
+            0.4547083333333338,
+            0.6267039383084048,
+            0.5112294512618663
+          ],
+          "123": [
+            0.4517916666666674,
+            0.622419211162487,
+            0.5167091147642199
+          ],
+          "456": [
+            0.4520000000000008,
+            0.6237829252320808,
+            0.5203364976460597
+          ]
+        }
+      }
+    },
+    "paired_vs_baseline": {
+      "vgg_distilbert_concat": {
+        "model_a": "vgg_distilbert_concat",
+        "model_b": "vgg_lstm_concat",
+        "shared_seeds": [
+          42,
+          123,
+          456
+        ],
+        "delta_vqa_mean": 0.005000000000000689,
+        "delta_vqa_std": 0.0031235774539957583,
+        "t_stat": 2.7725433946794453,
+        "p_value": 0.10919268953180183,
+        "df": 2,
+        "better": "vgg_distilbert_concat"
+      }
+    }
+  },
+  "20260725_141605": {
+    "run_id": "20260725_141605",
+    "models": [
+      "vgg_deberta_concat"
+    ],
+    "seeds": [
+      42,
+      123,
+      456
+    ],
+    "augmentation": null,
+    "baseline_model": "vgg_lstm_concat",
+    "per_model": {
+      "vgg_deberta_concat": {
+        "seeds": [
+          42,
+          123,
+          456
+        ],
+        "test_vqa_mean": 0.45583333333333415,
+        "test_vqa_std": 0.00197407971995592,
+        "test_sbert_mean": 0.6274887167346508,
+        "test_sbert_std": 0.001541211286169871,
+        "per_seed": {
+          "42": [
+            0.4533750000000005,
+            0.625342996840598,
+            0.5128501968048157
+          ],
+          "123": [
+            0.45820833333333416,
+            0.6288931078945752,
+            0.5124643050088754
+          ],
+          "456": [
+            0.4559166666666677,
+            0.6282300454687793,
+            0.5091456355637881
+          ]
+        }
+      }
+    },
+    "paired_vs_baseline": {
+      "vgg_deberta_concat": {
+        "model_a": "vgg_deberta_concat",
+        "model_b": "vgg_lstm_concat",
+        "shared_seeds": [
+          42,
+          123,
+          456
+        ],
+        "delta_vqa_mean": 0.008000000000000803,
+        "delta_vqa_std": 0.00468380039189455,
+        "t_stat": 2.9583682696067313,
+        "p_value": 0.0977876602580563,
+        "df": 2,
+        "better": "vgg_deberta_concat"
+      }
+    }
+  },
+  "20260726_212858": {
+    "run_id": "20260726_212858",
+    "models": [
+      "convnext_deberta_concat"
+    ],
+    "seeds": [
+      42,
+      123,
+      456
+    ],
+    "augmentation": null,
+    "baseline_model": "vgg_lstm_concat",
+    "per_model": {
+      "convnext_deberta_concat": {
+        "seeds": [
+          42,
+          123,
+          456
+        ],
+        "test_vqa_mean": 0.4744027777777783,
+        "test_vqa_std": 0.0021640832176327706,
+        "test_sbert_mean": 0.6399803426339447,
+        "test_sbert_std": 0.0015901626836951452,
+        "per_seed": {
+          "42": [
+            0.47695833333333404,
+            0.6416024676412344,
+            0.529057652234314
+          ],
+          "123": [
+            0.4716666666666672,
+            0.6378204069389031,
+            0.5306012194180751
+          ],
+          "456": [
+            0.4745833333333336,
+            0.6405181533216965,
+            0.5387821254920123
+          ]
+        }
+      }
+    },
+    "paired_vs_baseline": {
+      "convnext_deberta_concat": {
+        "model_a": "convnext_deberta_concat",
+        "model_b": "vgg_lstm_concat",
+        "shared_seeds": [
+          42,
+          123,
+          456
+        ],
+        "delta_vqa_mean": 0.02656944444444494,
+        "delta_vqa_std": 0.002451053250551318,
+        "t_stat": 18.775449981066725,
+        "p_value": 0.002824724584147731,
+        "df": 2,
+        "better": "convnext_deberta_concat"
+      }
+    }
+  }
+}

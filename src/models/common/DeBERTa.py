@@ -9,21 +9,25 @@ logger = logging.getLogger(__name__)
 
 class DeBERTaEncoder(nn.Module):
     """
-    DeBERTa-v3-base question encoder: returns [CLS] token (768-d).
+    DeBERTa-v3-base question encoder.
 
     Args:
         freeze_deberta:        if True, freeze embeddings + first N layers.
         freeze_deberta_layers: number of encoder layers to freeze (out of 12).
+        return_cls:            if True, return [CLS] token (B, 768);
+                               if False, return full token sequence (B, L, 768).
     """
 
     def __init__(
         self,
         freeze_deberta: bool = True,
         freeze_deberta_layers: int = 10,
+        return_cls: bool = True,
     ) -> None:
         super().__init__()
 
         self.deberta = DebertaV2Model.from_pretrained("microsoft/deberta-v3-base")
+        self.return_cls = return_cls
         total = sum(p.numel() for p in self.deberta.parameters()) / 1e6
 
         if freeze_deberta:
@@ -55,7 +59,10 @@ class DeBERTaEncoder(nn.Module):
             attention_mask: (B, L) 1=real token, 0=padding
 
         Returns:
-            cls_token: (B, 768) [CLS] from last_hidden_state.
+            if return_cls: (B, 768) [CLS] token.
+            else:         (B, L, 768) full token sequence.
         """
         outputs = self.deberta(input_ids=input_ids, attention_mask=attention_mask)
-        return outputs.last_hidden_state[:, 0, :]
+        if self.return_cls:
+            return outputs.last_hidden_state[:, 0, :]
+        return outputs.last_hidden_state

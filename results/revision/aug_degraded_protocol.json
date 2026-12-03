@@ -1,0 +1,5 @@
+{
+  "pct_any_quality_flaw": 92.2557237582885,
+  "n_images": 7993,
+  "interpretation": "Because >90% of VizWiz test images already carry at least one quality flaw, overall test accuracy under augmentation is already an evaluation on predominantly natively degraded images. Dedicated per-flaw stratification still requires aug checkpoints."
+}

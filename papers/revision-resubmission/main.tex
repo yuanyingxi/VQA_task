@@ -1,0 +1,77 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+% PAPER TYPE
+\usepackage[review,datasets]{wacv}
+% \usepackage[review,applications]{wacv}      % To produce the REVIEW version for the applications track
+% \usepackage[review,datasets]{wacv}      % To produce the REVIEW version for the datasets track
+% \usepackage{wacv}              % To produce the CAMERA-READY version
+%\usepackage[pagenumbers]{wacv} % To force page numbers, e.g. for an arXiv version
+
+% Import additional packages in the preamble file, before hyperref
+\input{preamble}
+
+% It is strongly recommended to use hyperref, especially for the review version.
+% hyperref with option pagebackref eases the reviewers' job.
+% Please disable hyperref *only* if you encounter grave issues, 
+% e.g. with the file validation for the camera-ready version.
+%
+% If you comment hyperref and then uncomment it, you should delete *.aux before re-running LaTeX.
+% (Or just hit 'q' on the first LaTeX run, let it finish, and you should be clear).
+\definecolor{wacvblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=wacvblue]{hyperref}
+
+% PAPER ID
+\def\wacvPaperID{1475}
+\def\confName{WACV}
+\def\confYear{2027}
+
+% Tell graphicx to also search the figures/ subdirectory for \includegraphics
+% (the three generated figures live there).
+\graphicspath{{figures/}}
+
+
+% TITLE
+\title{Evaluating Visual Robustness of Dual-Encoder VQA Models under Synthetic and Real-World Image Degradations}
+
+% AUTHORS
+\author{First Author\\
+Institution1\\
+Institution1 address\\
+{\tt\small firstauthor@i1.org}
+% For a paper whose authors are all at the same institution,
+% omit the following lines up until the closing ``}''.
+% Additional authors and addresses can be added with ``\and'',
+% just like the second author.
+% To save space, use either the email address or home page, not both
+\and
+Second Author\\
+Institution2\\
+First line of institution2 address\\
+{\tt\small secondauthor@i2.org}
+}
+
+\begin{document}
+% Force citation numbering to follow the paper's fixed scheme
+% (outline order), independent of document first-appearance order.
+% [1]-[22] core references, [23] VQA metric, [24][25] Mixup/CutMix,
+% [26]-[30] VQA robustness axes, [31] AugMix,
+% [32] WILDS, [33] ImageNet natural shift, [34] texture/shape bias,
+% [35] VQA-v2, [36] VizWiz (UIST original system).
+\nocite{Kolling2020IJCNN,Burns2019ICCV,Dou2022CVPR,Hendrycks2019ICLR,Ishmam2025WACV,Gurari2018CVPR,Chiu2020CVPR,Qiu2026CVPR,Taori2020NeurIPS,Mintun2021NeurIPS,Tang2020ECCV,Chen2022ECCV,Simonyan2015VGG,He2016CVPR,Dosovitskiy2021ICLR,Liu2022CVPR,Hochreiter1997LSTM,Devlin2019NAACL,Liu2019RoBERTa,Sanh2019DistilBERT,He2023DeBERTaV3,Dik2025ELECO,Antol2015VQA,Zhang2018Mixup,Yun2019CutMix,Agrawal2018CVPR,Cadene2019NeurIPS,Shah2019CVPR,Kervadec2021CVPR,Li2021ICCV,Hendrycks2020AugMix,Koh2021WILDS,Recht2019ICML,Geirhos2019ICLR,Goyal2017CVPR,Bigham2010UIST}
+\maketitle
+\input{sec/0_abstract}    
+\input{sec/1_intro}
+\input{sec/2_relation_work}
+\input{sec/3_meth}
+\input{sec/4_exp_setup}
+\input{sec/5_result}
+\input{sec/6_conclusion}
+\input{sec/7_supp}
+{
+    \small
+    \bibliographystyle{unsrtnat}
+    \bibliography{main}
+}
+
+
+\end{document}

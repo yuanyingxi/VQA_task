@@ -40,11 +40,7 @@ _MODEL_REGISTRY = {
     "res50_lstm_concat": ("src.models.res50_lstm_concat", "ResNet_LSTM_Concat"),
     "vit_lstm_concat": ("src.models.vit_lstm_concat", "ViT_LSTM_Concat"),
     "convnext_lstm_concat": ("src.models.convnext_lstm_concat", "ConvNeXt_LSTM_Concat"),
-    "convnext_bert_concat": ("src.models.convnext_bert_concat", "ConvNeXt_BERT_Concat"),
-    "vit_bert_concat": ("src.models.vit_bert_concat", "ViT_BERT_Concat"),
     "convnext_deberta_concat": ("src.models.convnext_deberta_concat", "ConvNeXt_DeBERTa_Concat"),
-    "convnext_distilbert_concat": ("src.models.convnext_distilbert_concat", "ConvNeXt_DistilBERT_Concat"),
-    "convnext_roberta_concat": ("src.models.convnext_roberta_concat", "ConvNeXt_RoBERTa_Concat"),
     "convnext_deberta_crossattn": ("src.models.convnext_deberta_crossattn", "ConvNeXt_DeBERTa_CrossAttention"),
 }
 
@@ -75,6 +71,14 @@ def parse_args() -> argparse.Namespace:
                         help="Disable preloading images into RAM (save memory, slower I/O)")
     parser.add_argument("--no_wandb", action="store_true",
                         help="Disable Weights & Biases logging (log files still work)")
+    parser.add_argument("--degradation", type=str, default=None,
+                        choices=["blur", "noise", "brightness", "jpeg", "occlusion"],
+                        help="Apply a test-time degradation (robustness analysis). "
+                             "None = clean evaluation (default).")
+    parser.add_argument("--severity", type=int, default=1, choices=[1, 2, 3, 4, 5],
+                        help="Degradation severity 1..5 (only used with --degradation)")
+    parser.add_argument("--deg_seed", type=int, default=0,
+                        help="Fixed seed for stochastic degradations (noise/occlusion)")
     return parser.parse_args()
 
 
@@ -169,7 +173,13 @@ def main() -> None:
         ann_path = TEST_ANN
         img_root = TEST_IMG_ROOT
 
-    transform = build_val_transform()
+    if args.degradation:
+        transform = build_eval_transform_with_degradation(
+            args.degradation, args.severity, seed=args.deg_seed)
+        logger.info("Degradation eval: %s (severity=%d, seed=%d)",
+                    args.degradation, args.severity, args.deg_seed)
+    else:
+        transform = build_val_transform()
 
     use_tf_text_encoder = hasattr(cfg, "TEXT_ENCODER")
     text_encoder_name = getattr(cfg, "TEXT_ENCODER", None)

@@ -1,0 +1,313 @@
+\section{Result Analysis}
+\label{result}
+
+% 5.1
+\subsection{Reference Performance}
+\label{sec:reference}
+
+We first evaluate reference-condition performance, which serves as the basis for subsequent robustness analysis. Table~\ref{tab:reference_accuracy} summarizes the performance of different encoder configurations.
+
+The results show that encoder selection influences VQA performance, but the advantages are not consistent across representation families. Modern visual encoders such as ViT-B and ConvNeXt-B outperform CNN baselines, while DeBERTa-v3 achieves the strongest performance among the evaluated text encoders. Meanwhile, DistilBERT remains competitive despite its smaller model size.
+
+We additionally combine the highest-performing vision and text encoders from the preceding comparisons, ConvNeXt-B and DeBERTa-v3, obtaining the highest reference accuracy among the evaluated configurations. This configuration is used as an additional reference point for the subsequent robustness analysis.
+
+Overall, these results establish the reference performance before analyzing the impact of synthetic and native visual degradations.
+
+
+\subsection{Synthetic Corruption Robustness}
+\label{sec:syn_cor}
+
+We next evaluate robustness under controlled synthetic degradations. Table~\ref{tab:synthetic_rr} and Figure~\ref{fig:synthetic_rr} summarize the relative robustness ratio (RR) at the highest corruption severity. Overall, robustness varies across corruption types, and no single visual encoder consistently dominates under all degradation conditions.
+
+\begin{table}[t]
+    \centering
+    \small
+    \caption{
+        Relative robustness ratio (RR) at severity level 5 under synthetic visual corruptions. Higher values indicate greater performance retention relative to the reference condition.
+    }
+    \label{tab:synthetic_rr}
+    \setlength{\tabcolsep}{3.5pt}
+    \resizebox{\columnwidth}{!}{%
+    \begin{tabular}{l c c c c}
+        \toprule
+        \textbf{Corruption}
+         & \textbf{VGG16}
+         & \textbf{ResNet50}
+         & \textbf{ViT-B}
+         & \textbf{ConvNeXt-B} \\
+        \midrule
+
+        Noise
+         & 0.989
+         & 0.885
+         & 1.000
+         & 1.010               \\
+
+        Brightness
+         & 0.909
+         & 0.974
+         & 0.924
+         & 0.932               \\
+
+        JPEG
+         & 0.914
+         & 1.006
+         & 0.958
+         & 0.974               \\
+
+        Blur
+         & 1.028
+         & 1.044
+         & 1.033
+         & 1.032               \\
+
+        Occlusion
+         & 0.987
+         & 1.050
+         & 1.021
+         & 1.010               \\
+
+        \bottomrule
+    \end{tabular}%
+    }
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{fig3a_synthetic_rr_heatmap.pdf}
+    \caption{Relative robustness ratio (RR) at severity level 5 across corruption types (columns) and visual encoders (rows). Blue cells indicate accuracy loss ($\mathrm{RR}<1$), red cells indicate accuracy increase ($\mathrm{RR}>1$), and the black line marks $\mathrm{RR}=1$.  Blur produces RR values above one for all encoders under the synthetic corruption setting.}
+    \label{fig:synthetic_rr}
+\end{figure}
+
+
+Noise produces the clearest separation among the evaluated encoders. ResNet50 shows the largest performance degradation under severe noise, whereas ViT-B and ConvNeXt-B maintain performance closer to their reference accuracy. In contrast, brightness and JPEG compression affect VGG16 more strongly than the other evaluated visual encoders. These results suggest that robustness is determined by the interaction between encoder characteristics and corruption patterns rather than by encoder size alone.
+
+Blur exhibits different behavior from other corruption types, with all encoders obtaining RR values above one at the highest severity. As detailed in Section~\ref{sec:native_quality}, this gain is largely explained by increased ``unanswerable'' predictions on already-unanswerable questions rather than improved recognition on answerable items. We therefore do not treat $\mathrm{RR}{>}1$ under blur as evidence of visual robustness.
+
+Overall, synthetic corruption evaluation demonstrates that encoder robustness is degradation-specific. While modern visual encoders provide stronger reference performance, their robustness advantages vary across corruption types, motivating the need for complementary evaluation under native image quality issues.
+
+\subsection{Native Quality Robustness}
+\label{sec:native_quality}
+
+We further evaluate robustness under naturally occurring image-quality issues in VizWiz-VQA. Unlike synthetic corruptions, these annotations reflect real capture conditions where multiple visual factors may jointly affect image quality. Table~\ref{tab:native_quality} and Figure~\ref{fig:native_quality} summarize the model behavior across different quality groups.
+
+\begin{table*}[t]
+    \centering
+
+    \caption{
+        VQA accuracy (\%) across native image-quality groups in VizWiz-VQA for the four evaluated visual encoders. Rotation causes the largest consistent degradation across all encoders, whereas obstruction and framing are associated with higher accuracy for several encoders relative to the flaw-free subset.
+    }
+    \label{tab:native_quality}
+
+    \setlength{\tabcolsep}{6pt}
+
+    \begin{tabular}{l c c c c c}
+        \toprule
+        \textbf{Quality}
+         & \textbf{N}
+         & \textbf{VGG16}
+         & \textbf{ResNet50}
+         & \textbf{ViT-B}
+         & \textbf{ConvNeXt-B}
+        \\
+
+        \midrule
+
+        Flaw-free
+         & 619
+         & $44.93\pm1.13$
+         & $45.75\pm0.64$
+         & $46.96\pm0.83$
+         & $45.68\pm0.88$
+        \\
+
+        Blur
+         & 4947
+         & $44.52\pm0.28$ (-0.41)
+         & $44.77\pm0.71$ (-0.99)
+         & $46.25\pm0.33$ (-0.71)
+         & $46.37\pm0.53$ (+0.69)
+        \\
+
+        Bright
+         & 398
+         & $44.30\pm0.58$ (-0.63)
+         & $45.70\pm0.86$ (-0.05)
+         & $46.59\pm0.83$ (-0.36)
+         & $44.58\pm0.82$ (-1.10)
+        \\
+
+        Dark
+         & 328
+         & $44.48\pm1.56$ (-0.45)
+         & $44.75\pm1.02$ (-1.01)
+         & $45.16\pm0.51$ (-1.80)
+         & $45.06\pm1.86$ (-0.63)
+        \\
+
+        Framing
+         & 1340
+         & $46.30\pm0.44$ (+1.37)
+         & $46.33\pm0.89$ (+0.57)
+         & $47.73\pm0.53$ (+0.77)
+         & $48.22\pm1.13$ (+2.54)
+        \\
+
+        Obstruction
+         & 172
+         & $48.64\pm0.70$ (+3.72)
+         & $46.38\pm1.25$ (+0.63)
+         & $50.58\pm2.79$ (+3.62)
+         & $50.32\pm1.82$ (+4.64)
+        \\
+
+        Rotation
+         & 165
+         & $38.18\pm2.19$ (-6.75)
+         & $36.16\pm1.41$ (-9.59)
+         & $39.66\pm0.61$ (-7.29)
+         & $40.00\pm0.40$ (-5.68)
+        \\
+
+        Other$^\dagger$
+         & 24
+         & $52.78\pm4.81$ (+7.85)
+         & $50.00\pm0.00$ (+4.25)
+         & $53.24\pm2.12$ (+6.28)
+         & $50.46\pm2.89$ (+4.78)
+        \\
+
+        \bottomrule
+    \end{tabular}
+
+    \vspace{1mm}
+
+    \footnotesize
+    $\dagger$ The ``Other'' category contains only 24 samples and is reported
+    descriptively.
+
+\end{table*}
+
+Under exclusive priority grouping, rotation shows the largest negative association with accuracy, whereas framing and obstruction are often associated with higher accuracy than the flaw-free subset (Table~\ref{tab:native_quality}). These patterns should not be read as causal effects of a single named flaw: exclusive groups differ in content, co-occurring flaws, and sample size (e.g., blur $N{=}4947$ vs.\ rotation $N{=}165$).
+
+\paragraph{Answerability control.}
+Table~\ref{tab:answerable_control} reports answerable-only deltas for the same exclusive groups. Ground-truth unanswerable rates are similar across groups ($\approx$23--29\%), so answerability prevalence alone does not explain all exclusive-group gaps. Nevertheless, restricting evaluation to answerable questions changes several conclusions: for ConvNeXt-B, exclusive blur flips from $+0.69$ to $-2.68$ percentage points relative to flaw-free, and rotation becomes more negative. Framing/obstruction advantages shrink but do not fully disappear, indicating residual content or co-occurrence confounding beyond binary answerability.
+
+\begin{table}[t]
+    \centering
+    \small
+    \caption{Exclusive native groups for ConvNeXt-B+LSTM: all-image vs.\ answerable-only $\Delta$Acc (pp) relative to flaw-free. Unanswerable rate is the fraction of questions with official \texttt{answerable}${}=0$.}
+    \label{tab:answerable_control}
+    \setlength{\tabcolsep}{3pt}
+    \resizebox{\columnwidth}{!}{%
+    \begin{tabular}{l c c c c}
+        \toprule
+        Group & $N$ & Unans.\ (\%) & $\Delta$ all & $\Delta$ ans.-only \\
+        \midrule
+        Blur & 4947 & 27.5 & $+0.69$ & $-2.68$ \\
+        Bright & 398 & 25.1 & $-1.10$ & $-2.03$ \\
+        Dark & 328 & 27.4 & $-0.63$ & $-4.57$ \\
+        Obstruction & 172 & 26.7 & $+4.64$ & $+3.72$ \\
+        Framing & 1340 & 26.0 & $+2.54$ & $+0.69$ \\
+        Rotation & 165 & 23.0 & $-5.68$ & $-7.95$ \\
+        \bottomrule
+    \end{tabular}%
+    }
+\end{table}
+
+\paragraph{One-vs-rest and priority sensitivity.}
+Table~\ref{tab:ovr_priority} compares exclusive vs.\ one-vs-rest deltas for blur and rotation. Exclusive rotation appears catastrophic ($-5.7$ to $-9.6$\,pp), but one-vs-rest rotation associations shrink to roughly $-1.2$ to $+0.4$\,pp. Repeating exclusive assignment with rotation-first or severity-first priorities likewise attenuates the rotation gap. Thus the strongest exclusive-group claims are unstable under alternative multi-label treatments and should be reported as sensitivity results rather than primary causal findings.
+
+\begin{table}[t]
+    \centering
+    \small
+    \caption{Mean $\Delta$Acc (pp) vs.\ flaw-free under exclusive priority grouping vs.\ one-vs-rest multi-label assignment.}
+    \label{tab:ovr_priority}
+    \setlength{\tabcolsep}{3pt}
+    \resizebox{\columnwidth}{!}{%
+    \begin{tabular}{l c c c c}
+        \toprule
+        Model & Blur excl. & Blur 1-vs-R & Rot.\ excl. & Rot.\ 1-vs-R \\
+        \midrule
+        VGG16 & $-0.41$ & $-0.41$ & $-6.75$ & $-0.47$ \\
+        ResNet50 & $-0.99$ & $-0.99$ & $-9.59$ & $-1.17$ \\
+        ViT-B & $-0.71$ & $-0.71$ & $-7.29$ & $-0.50$ \\
+        ConvNeXt-B & $+0.69$ & $+0.69$ & $-5.68$ & $+0.36$ \\
+        \bottomrule
+    \end{tabular}%
+    }
+\end{table}
+
+\paragraph{Synthetic vs.\ native blur.}
+Synthetic Gaussian blur yields $\mathrm{RR}{>}1$ for all encoders (Section~\ref{sec:syn_cor}), whereas exclusive native blur associations are weak or negative after answerable-only filtering. A paired clean-vs-blur (severity 5) analysis on ResNet50 shows that overall accuracy rises mainly because predictions shift toward ``unanswerable'': predicted-unanswerable rate increases from 44.4\% to 52.7\%, and accuracy on ground-truth unanswerable questions rises from 84.0\% to 88.8\%, while answerable-only accuracy changes only marginally (31.8\%$\rightarrow$32.3\%). We therefore treat the synthetic-blur gain as an answerability artifact under VizWiz's unanswerable-heavy label distribution, not as evidence of improved visual robustness.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{fig3b_native_quality.pdf}
+    \caption{VQA accuracy (\%) across exclusive native image-quality groups. Differences relative to the flaw-free subset are observational associations under priority assignment.}
+    \label{fig:native_quality}
+\end{figure}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{answerable_vs_all_delta.png}
+    \caption{Exclusive-group $\Delta$Acc (pp) vs.\ flaw-free for all images (left) and answerable-only questions (right). Several associations change after the answerability filter.}
+    \label{fig:answerable_delta}
+\end{figure}
+
+
+\subsection{Augmentation Robustness Analysis}
+\label{sec:data_augmentation}
+
+We finally investigate whether training-time augmentation improves overall accuracy on VizWiz test images, which are already predominantly natively degraded ($>$90\% with at least one quality flaw). Table~\ref{tab:data_augmentation} reports accuracy changes relative to the corresponding non-augmented baselines.
+
+\begin{table}[t]
+    \centering
+    \small
+    \caption{
+        Effect of training-time data augmentation on VQA accuracy for two representative dual-encoder configurations. Values denote mean accuracy changes (percentage points) relative to the corresponding non-augmented baseline, with standard deviations shown after $\pm$.
+    }
+    \label{tab:data_augmentation}
+    \setlength{\tabcolsep}{3pt}
+    \resizebox{\columnwidth}{!}{%
+    \begin{tabular}{l c c}
+        \toprule
+        \textbf{Augmentation} & \textbf{VGG16+LSTM} & \textbf{ConvNeXt+DeBERTa} \\
+        \midrule
+        Random Crop           & $+1.48\pm0.42$      & $-0.52\pm0.04$            \\
+        Random Rotation       & $+0.74\pm0.60$      & $-1.88\pm0.14$            \\
+        Sharpen               & $+0.13\pm0.84$      & $+0.40\pm0.13$            \\
+        Gaussian Blur         & $-0.42\pm0.35$      & $+0.39\pm0.17$            \\
+        AutoContrast          & $-0.75\pm0.18$      & $+0.23\pm0.19$            \\
+        CLAHE                 & $-0.55\pm0.13$      & $+0.09\pm0.34$            \\
+        CutMix                & $-0.24\pm0.20$      & $-3.43\pm0.12$            \\
+        Mixup                 & $-4.80\pm0.34$      & $-2.75\pm0.16$            \\
+        \bottomrule
+    \end{tabular}%
+    }
+\end{table}
+
+
+The effects are architecture-dependent and vary across augmentation families. \textbf{Spatial geometric augmentation} shows different effects across the two configurations. Random Crop improves VGG16+LSTM while slightly decreasing ConvNeXt-B+DeBERTa, whereas Random Rotation causes a larger degradation for ConvNeXt-B+DeBERTa while providing only a limited change for VGG16+LSTM. \textbf{Pixel-level transformations} show relatively more favorable effects for ConvNeXt-B+DeBERTa, whereas their effects on VGG16+LSTM are generally small or negative. \textbf{Sample-mixing augmentation} (Mixup~\cite{Zhang2018Mixup} and CutMix~\cite{Yun2019CutMix}) reduces performance for both evaluated configurations, with Mixup producing the largest observed decrease.
+
+These results suggest that the effect of augmentation depends on the existing encoder configuration rather than being uniformly beneficial. Several transformations improve VGG16+LSTM, whereas their effects on ConvNeXt-B+DeBERTa are more variable, ranging from small improvements to performance degradation.
+
+Label-mixing methods provide the most consistent negative effect in the two evaluated configurations. Mixup~\cite{Zhang2018Mixup} and CutMix~\cite{Yun2019CutMix} alter the correspondence between image content and supervision, which may be less compatible with the image-question-answer structure of VQA.
+
+Overall, the augmentation results suggest that its effectiveness depends on both the encoder configuration and the transformation type.
+
+\subsection{Practical Takeaways}
+\label{sec:takeaways}
+
+The controlled comparisons yield several actionable recommendations for dual-encoder VizWiz systems:
+\begin{itemize}
+    \item \textbf{Do not rank encoders by clean accuracy alone.} ResNet50 is competitive on the reference condition yet is the most sensitive to severe synthetic noise, consistent with texture-biased CNN behavior under corruptions~\cite{Geirhos2019ICLR}. ViT-B/ConvNeXt-B retain noise performance better in our matched protocol.
+    \item \textbf{Match augmentations to capacity.} Spatial crops can help the weaker VGG16+LSTM baseline but hurt the stronger ConvNeXt+DeBERTa configuration; Mixup/CutMix are consistently harmful for VQA answer supervision here.
+    \item \textbf{Treat synthetic blur gains with caution on VizWiz.} Severe blur can inflate accuracy via ``unanswerable'' mass; report answerable-only Acc alongside overall Acc.
+    \item \textbf{Report native flaw results with controls.} Prefer one-vs-rest or answerable-only tables for claims about named flaws; exclusive priority groups are useful descriptive slices but are confounded.
+\end{itemize}
+
+\subsection{Synthesis}
+\label{sec:synthesis}
+
+Taken together, the analyses show that robustness is neither determined solely by encoder choice nor guaranteed by stronger reference performance. Synthetic corruptions reveal architecture-specific sensitivities that align with known inductive-bias differences. Native quality-flaw slices are informative but confounded; after answerability and multi-label controls, several exclusive-group headlines attenuate. Augmentation effects remain architecture-dependent on this already-degraded test distribution. These findings motivate controlled, confounding-aware evaluation for dual-encoder assistive VQA rather than a single proxy benchmark.

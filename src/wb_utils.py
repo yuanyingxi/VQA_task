@@ -64,6 +64,30 @@ def init_wandb(
         return False
 
 
+def define_metrics() -> None:
+    """
+    Define custom step axes so batch-level and epoch-level metrics
+    don't collide on W&B's internal (monotonic) step counter.
+
+    Call once after init_wandb().
+    """
+    if not _wandb_enabled:
+        return
+    # Custom x-axis metrics
+    wandb.define_metric("batch_step")
+    wandb.define_metric("epoch")
+    # Batch-level metrics — plotted against batch_step
+    wandb.define_metric("train/batch_*", step_metric="batch_step")
+    wandb.define_metric("train/running_*", step_metric="batch_step")
+    # Epoch-level metrics — plotted against epoch
+    wandb.define_metric("train/epoch_*", step_metric="epoch")
+    wandb.define_metric("val/*", step_metric="epoch")
+    wandb.define_metric("best/*", step_metric="epoch")
+    wandb.define_metric("lr/*", step_metric="epoch")
+    wandb.define_metric("final/*", step_metric="epoch")
+    wandb.define_metric("trial/*", step_metric="epoch")
+
+
 def log_wandb(metrics: Dict[str, Any], step: Optional[int] = None) -> None:
     """Log a dict of metrics to the active W&B run.  No-op if not enabled."""
     if not _wandb_enabled:

@@ -223,3 +223,144 @@ def get_batch_aug_fn(aug_name: str | None, num_classes: int = 1003):
         logger.info(f"Augmentation params: cutmix | alpha={alpha}")
         return v2.CutMix(alpha=alpha, num_classes=num_classes)
     return None
+
+
+# ===========================================================================
+#  Degradation transforms (TEST-ONLY robustness evaluation)
+#  Applied to clean, already-trained models at inference time. No retraining.
+#  Operate on the PIL image BEFORE ToTensor/Normalize, matching the val
+#  pipeline. Severity levels follow the ImageNet-C convention (1=light .. 5=heavy).
+#  Functions are deterministic given a fixed seed so results are reproducible.
+# ===========================================================================
+
+# Severity schedules: index 0..4 correspond to severity 1..5.
+#
+# blur / noise / brightness / jpeg are calibrated to the ImageNet-C protocol
+# (Hendrycks & Dietterich, ICLR 2019) so our VQA robustness numbers are
+# directly comparable to the canonical common-corruption benchmark and to
+# Ishmam et al. (WACV 2025), who reuse the same corruption functions.
+#   - blur:  GaussianBlur sigma schedule, matching ImageNet-C gaussian_blur.
+#   - noise: pixel-space std = c*255 with c = [.08,.12,.18,.26,.38]
+#            (ImageNet-C gaussian_noise coefficient in [0,1] space).
+#   - jpeg:  quality factors copied verbatim from ImageNet-C jpeg_compression.
+#   - brightness: additive HSV-V offset (0..255) matched to ImageNet-C's
+#            brightness c mapped through v -> v + c*255.
+# occlusion is VizWiz-specific: it mirrors the dataset's real OBS flaw
+# (camera obstructed by a finger/object) rather than any ImageNet-C type, so
+# it is scheduled by erased-area fraction, not aligned to ImageNet-C.
+_BLUR_SIGMA = (1.0, 2.0, 3.0, 4.0, 6.0)          # GaussianBlur sigma, sev 1..5
+_NOISE_SIGMA = (20.0, 31.0, 46.0, 66.0, 97.0)   # pixel std = c*255, c per ImageNet-C
+_BRIGHT_OFFSET = (26, 51, 77, 102, 128)        # added to HSV-V channel (0..255); c*255, c per ImageNet-C
+_JPEG_QUALITY = (25, 18, 15, 10, 7)             # ImageNet-C jpeg_compression q-factors
+_OCCLUSION_AREA = (0.05, 0.10, 0.20, 0.30, 0.40)  # fraction of image area erased (VizWiz OBS)
+
+
+class _GaussianNoise(nn.Module):
+    """Additive Gaussian noise on the uint8 PIL image (deterministic seed)."""
+    def __init__(self, sigma: float, seed: int = 0):
+        super().__init__()
+        self.sigma = sigma
+        self.seed = seed
+    def forward(self, img: PIL.Image.Image) -> PIL.Image.Image:
+        rng = np.random.default_rng(self.seed)
+        arr = np.array(img, dtype=np.float32)
+        # self.sigma is already the pixel-space std (c*255, c per ImageNet-C),
+        # so it is used directly (ImageNet-C adds normal(scale=c) on x/255,
+        # which is equivalent to scale=c*255 on the 0..255 image).
+        noise = rng.normal(0.0, self.sigma, arr.shape).astype(np.float32)
+        arr = np.clip(arr + noise, 0.0, 255.0).astype(np.uint8)
+        return PIL.Image.fromarray(arr)
+
+
+class _BrightnessShift(nn.Module):
+    """Shift the HSV-V channel by a signed offset (mimics over/under exposure)."""
+    def __init__(self, offset: int):
+        super().__init__()
+        self.offset = offset
+    def forward(self, img: PIL.Image.Image) -> PIL.Image.Image:
+        hsv = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2HSV).astype(np.int16)
+        hsv[:, :, 2] = np.clip(hsv[:, :, 2] + self.offset, 0, 255).astype(np.uint8)
+        return PIL.Image.fromarray(cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB))
+
+
+class _JPEGCompression(nn.Module):
+    """Re-encode via OpenCV JPEG at a given quality factor (lower = worse)."""
+    def __init__(self, quality: int):
+        super().__init__()
+        self.quality = quality
+    def forward(self, img: PIL.Image.Image) -> PIL.Image.Image:
+        ok, buf = cv2.imencode(".jpg", np.array(img)[:, :, ::-1],
+                               [int(cv2.IMWRITE_JPEG_QUALITY), self.quality])
+        if not ok:
+            return img
+        return PIL.Image.fromarray(cv2.imdecode(buf, cv2.IMREAD_COLOR)[:, :, ::-1])
+
+
+class _Occlusion(nn.Module):
+    """Random rectangular occlusion (VizWiz obstruction), deterministic seed."""
+    def __init__(self, area_frac: float, seed: int = 0):
+        super().__init__()
+        self.area_frac = area_frac
+        self.seed = seed
+    def forward(self, img: PIL.Image.Image) -> PIL.Image.Image:
+        rng = np.random.default_rng(self.seed)
+        w, h = img.size
+        area = self.area_frac * w * h
+        aspect = rng.uniform(0.5, 2.0)
+        bw = max(1, int(np.sqrt(area * aspect)))
+        bh = max(1, int(area / bw))
+        bw = min(bw, w)
+        bh = min(bh, h)
+        x = rng.integers(0, w - bw + 1)
+        y = rng.integers(0, h - bh + 1)
+        arr = np.array(img).copy()
+        arr[y:y + bh, x:x + bw] = 0
+        return PIL.Image.fromarray(arr)
+
+
+def build_degradation_transform(kind: str, severity: int, seed: int = 0) -> nn.Module:
+    """
+    Return a deterministic PIL-level degradation transform for robustness eval.
+
+    Args:
+        kind: one of "blur", "noise", "brightness", "jpeg", "occlusion".
+        severity: integer 1..5 (1=light, 5=heavy).
+        seed: fixed seed for stochastic degradations (noise, occlusion) so the
+              same (kind, severity) always yields identical images.
+    Returns:
+        An ``nn.Module`` operating on a PIL RGB image.
+    """
+    if not (1 <= int(severity) <= 5):
+        raise ValueError(f"severity must be 1..5, got {severity}")
+    s = int(severity) - 1  # -> 0..4
+    if kind == "blur":
+        k = int(2 * _BLUR_SIGMA[s]) | 1  # odd kernel
+        return T.GaussianBlur(kernel_size=k, sigma=_BLUR_SIGMA[s])
+    if kind == "noise":
+        return _GaussianNoise(_NOISE_SIGMA[s], seed=seed)
+    if kind == "brightness":
+        return _BrightnessShift(_BRIGHT_OFFSET[s])
+    if kind == "jpeg":
+        return _JPEGCompression(_JPEG_QUALITY[s])
+    if kind == "occlusion":
+        return _Occlusion(_OCCLUSION_AREA[s], seed=seed)
+    raise ValueError(
+        f"Unknown degradation '{kind}'. "
+        f"Choose from blur/noise/brightness/jpeg/occlusion.")
+
+
+def build_eval_transform_with_degradation(kind: str, severity: int,
+                                          seed: int = 0) -> T.Compose:
+    """
+    Validation transform with a degradation applied BEFORE ToTensor/Normalize.
+
+    This is a SEPARATE entrypoint from ``build_val_transform`` so that the
+    default clean evaluation path is never altered. Use it only when running
+    robustness / degradation analysis.
+    """
+    return T.Compose([
+        build_degradation_transform(kind, severity, seed=seed),
+        T.Resize((224, 224)),
+        T.ToTensor(),
+        _NORMALIZE,
+    ])

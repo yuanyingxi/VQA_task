@@ -30,7 +30,7 @@ warnings.filterwarnings(
 )
 
 from src.utils import set_seed, get_logger, now_str
-from src.wb_utils import init_wandb, log_wandb, finish_wandb
+from src.wb_utils import init_wandb, define_metrics, log_wandb, finish_wandb
 from src.dataset import (
     build_answer_vocab,
     build_question_vocab,
@@ -60,11 +60,7 @@ _MODEL_REGISTRY = {
     "res50_lstm_concat": ("src.models.res50_lstm_concat", "ResNet_LSTM_Concat"),
     "vit_lstm_concat": ("src.models.vit_lstm_concat", "ViT_LSTM_Concat"),
     "convnext_lstm_concat": ("src.models.convnext_lstm_concat", "ConvNeXt_LSTM_Concat"),
-    "convnext_bert_concat": ("src.models.convnext_bert_concat", "ConvNeXt_BERT_Concat"),
-    "vit_bert_concat": ("src.models.vit_bert_concat", "ViT_BERT_Concat"),
     "convnext_deberta_concat": ("src.models.convnext_deberta_concat", "ConvNeXt_DeBERTa_Concat"),
-    "convnext_distilbert_concat": ("src.models.convnext_distilbert_concat", "ConvNeXt_DistilBERT_Concat"),
-    "convnext_roberta_concat": ("src.models.convnext_roberta_concat", "ConvNeXt_RoBERTa_Concat"),
     "convnext_deberta_crossattn": ("src.models.convnext_deberta_crossattn", "ConvNeXt_DeBERTa_CrossAttention"),
 }
 
@@ -151,6 +147,8 @@ def train_model(
     set_seed(seed)
     lr_fusion = getattr(cfg, "LR_FUSION", lr_text)
     wd_fusion = getattr(cfg, "WEIGHT_DECAY_FUSION", weight_decay)
+    grad_clip = getattr(cfg, "GRAD_CLIP", None)
+    warmup_epochs_cfg = getattr(cfg, "WARMUP_EPOCHS", None)
     logger.info(
         "Hyper-params: epochs=%d  batch=%d  seed=%d  top_k=%d  early_stop=%s  patience=%d  soft_label=%s",
         epochs, batch_size, seed, top_k_answers, early_stop, patience, use_soft,
@@ -159,6 +157,8 @@ def train_model(
         "Hyper-params (LR-related): image_lr=%.6f  text_lr=%.6f  fusion_lr=%.6f  wd=%.1e  fusion_wd=%.1e",
         lr_image, lr_text, lr_fusion, weight_decay, wd_fusion,
     )
+    if grad_clip is not None:
+        logger.info("Gradient clipping: max_norm=%.1f", grad_clip)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     logger.info("Using device: %s", device)
@@ -281,7 +281,7 @@ def train_model(
     criterion = nn.CrossEntropyLoss()
 
     num_batches_per_epoch = len(train_loader)
-    warmup_epochs = max(1, epochs // 20)
+    warmup_epochs = warmup_epochs_cfg if warmup_epochs_cfg is not None else max(1, epochs // 20)
     warmup_batches = warmup_epochs * num_batches_per_epoch
     total_batches = epochs * num_batches_per_epoch
 
@@ -320,6 +320,8 @@ def train_model(
         "lr_fusion": lr_fusion,
         "weight_decay": weight_decay,
         "weight_decay_fusion": wd_fusion,
+        "grad_clip": grad_clip,
+        "warmup_epochs": warmup_epochs_cfg if warmup_epochs_cfg is not None else max(1, epochs // 20),
         "seed": seed,
         "top_k_answers": top_k_answers,
         "early_stop": early_stop,
@@ -349,6 +351,7 @@ def train_model(
         enabled=not no_wandb,
     )
     if wb_active:
+        define_metrics()
         logger.info("W&B run: %s (project=%s)", wb_run_name, wb_project)
     else:
         logger.info("W&B not active — log files only")
@@ -367,6 +370,7 @@ def train_model(
         train_metrics = train_one_epoch(
             model, train_loader, criterion, optimizer, device, epoch, logger,
             scheduler=scheduler, batch_aug_fn=batch_aug_fn,
+            grad_clip=grad_clip,
         )
         val_metrics = validate(
             model, val_loader, criterion, device, idx_to_answer, logger,
@@ -388,7 +392,7 @@ def train_model(
             if trial.should_prune():
                 logger.info("Trial %d pruned at epoch %d (VQA=%.4f)",
                             trial.number, epoch, val_metrics["vqa_acc"])
-                log_wandb({"trial/pruned": 1, "trial/prune_epoch": epoch}, step=epoch)
+                log_wandb({"epoch": epoch, "trial/pruned": 1, "trial/prune_epoch": epoch})
                 raise optuna.TrialPruned()
 
         # Track best model in memory only (no disk I/O during training)
@@ -409,6 +413,7 @@ def train_model(
             name = group_names[i] if i < len(group_names) else f"group_{i}"
             lr_metrics[f"lr/{name}"] = pg["lr"]
         log_wandb({
+            "epoch": epoch,
             "train/epoch_loss": train_metrics["loss"],
             "train/epoch_acc": train_metrics["acc"],
             "val/loss": val_metrics["loss"],
@@ -418,7 +423,7 @@ def train_model(
             "best/epoch": best_epoch,
             "is_new_best": 1 if is_new_best else 0,
             **lr_metrics,
-        }, step=epoch)
+        })
 
         # Early stopping (after W&B log so this epoch's metrics are recorded)
         if not is_new_best and early_stop and epochs_no_improve >= patience:
@@ -454,6 +459,7 @@ def train_model(
 
     # ── W&B final log & finish ──
     log_wandb({
+        "epoch": epoch,
         "final/best_vqa_acc": best_vqa_acc,
         "final/best_epoch": best_epoch,
         "final/total_epochs_trained": epoch,

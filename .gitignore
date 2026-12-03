@@ -49,6 +49,7 @@ ENV/
 *.swo
 *~
 .omo
+.workbuddy
 
 # ─── 操作系统文件 ───
 .DS_Store
@@ -73,3 +74,23 @@ $RECYCLE.BIN/
 debug_*.py
 test_*.py
 verify_*.py
+
+# ─── 论文 ───
+papers/*
+!papers/icprv-2027-short/
+!papers/icprv-2027-short/**
+!papers/revision-resubmission/
+!papers/revision-resubmission/**
+# LaTeX build junk under tracked paper dirs
+papers/**/*.aux
+papers/**/*.bbl
+papers/**/*.blg
+papers/**/*.fdb_latexmk
+papers/**/*.fls
+papers/**/*.log
+papers/**/*.out
+papers/**/*.brf
+papers/**/*_pages.txt
+# intermediate result trash
+results/.trash/
+

@@ -1,0 +1,3 @@
+model,source,bytes,note
+convnext_deberta_concat,results\run_seeds_summary\augment\convnext_deberta_concat.txt,5845,see file for per-seed overall Acc; test set is 92% natively flawed
+vgg_lstm_concat,results\run_seeds_summary\augment\vgg_lstm_concat.txt,5805,see file for per-seed overall Acc; test set is 92% natively flawed

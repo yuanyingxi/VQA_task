@@ -1,0 +1,27 @@
+\section{Related work}
+\label{sec:related}
+
+\begingroup
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6\baselineskip plus 2pt}
+
+\textbf{Robustness axes in VQA.}
+Prior VQA robustness studies have mainly focused on linguistic and
+distributional factors. Existing benchmarks evaluate robustness against
+answer-distribution shifts, language biases, question rephrasings,
+out-of-distribution generalization, and adversarially collected
+questions~\cite{Agrawal2018CVPR,Cadene2019NeurIPS,Shah2019CVPR,Kervadec2021CVPR,Li2021ICCV}.
+These studies primarily modify the question or the answer distribution while
+keeping the visual input unchanged. In contrast, robustness to image
+degradation remains comparatively underexplored, which is the focus of this work.
+
+\textbf{Synthetic corruption robustness.}
+VQA performance is strongly influenced by the choice of visual and linguistic representations~\cite{Kolling2020IJCNN,Burns2019ICCV,Dou2022CVPR}, and systematic comparisons have characterized how different text and image encoders behave across VQA architectures~\cite{Dik2025ELECO}. ImageNet-C established a standardized framework for evaluating robustness to common visual corruptions~\cite{Hendrycks2019ICLR,Geirhos2019ICLR}, which has recently been extended to VQA through synthetic corruption benchmarks~\cite{Ishmam2025WACV}. However, existing visual-corruption studies mainly evaluate existing VQA models, whereas encoder comparisons rarely examine behavior under visual degradation. We therefore study encoder-specific behavior under a unified training and fusion protocol applied to synthetic degradations.
+
+\textbf{Native and synthetic degradation robustness.}
+VizWiz provides a real-world assistive setting in which images are captured under uncontrolled conditions~\cite{Gurari2018CVPR,Bigham2010UIST}. Its quality annotations identify seven naturally occurring image quality flaws, including blur, bright, dark, obstruction, framing, rotation, and other, and relate them to answerability~\cite{Chiu2020CVPR}. These annotations characterize real image quality but do not evaluate architecture-specific robustness to the identified flaws. Recent multimodal robustness studies have started to investigate naturally occurring visual corruptions beyond synthetic benchmarks~\cite{Qiu2026CVPR}. More broadly, robustness studies in computer vision have shown that synthetic corruption performance does not always predict robustness under natural distribution shifts~\cite{Taori2020NeurIPS,Recht2019ICML,Koh2021WILDS}. We therefore jointly evaluate synthetic corruptions and native quality flaws within a controlled dual-encoder VQA setting.
+
+\textbf{Augmentation for robust VQA.}
+Augmentation effects depend on the relationship between training transformations and test corruptions~\cite{Mintun2021NeurIPS}. VQA augmentation is additionally constrained by the semantic consistency of image-question-answer pairs, as visual transformations may alter the information required to answer a question~\cite{Tang2020ECCV}. Recent work has explored VQA-specific augmentation strategies for improving robustness and out-of-distribution generalization~\cite{Chen2022ECCV}. Corruption-targeted methods, most notably AugMix~\cite{Hendrycks2020AugMix}, are designed explicitly to withstand held-out corruptions. We instead focus on the commonly used image-level transformations in VQA training and examine whether their benefits transfer to degraded inputs across encoder architectures under a unified evaluation setting.
+
+\endgroup
